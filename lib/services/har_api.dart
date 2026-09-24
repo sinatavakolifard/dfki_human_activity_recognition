@@ -104,7 +104,12 @@ class HarApi {
         filename: '$sessionId.csv.gz',
       ));
 
-    final streamed = await req.send().timeout(const Duration(minutes: 5));
+    // The backend answers 201 for a new session and 200 when this exact
+    // session is already stored (a retry after a lost response), so any 2xx
+    // means the server has the data. 409 means the id is taken by different
+    // content and is a real error.
+    final streamed =
+        await _client.send(req).timeout(const Duration(minutes: 5));
     if (streamed.statusCode >= 300) {
       final body = await streamed.stream.bytesToString();
       throw HarApiException(
@@ -125,6 +130,20 @@ class HarApi {
         .timeout(_defaultTimeout);
     if (r.statusCode >= 300 && r.statusCode != 404) {
       throw HarApiException(r.statusCode, 'deleteSession failed: ${r.body}');
+    }
+  }
+
+  /// Erases the user's profile and every session they uploaded. 404 (never
+  /// uploaded anything, or already erased) counts as success.
+  Future<void> deleteUser(String userId) async {
+    final r = await _client
+        .delete(
+          baseUrl.resolve('/v1/users/$userId'),
+          headers: {'X-API-Key': apiKey},
+        )
+        .timeout(_defaultTimeout);
+    if (r.statusCode >= 300 && r.statusCode != 404) {
+      throw HarApiException(r.statusCode, 'deleteUser failed: ${r.body}');
     }
   }
 

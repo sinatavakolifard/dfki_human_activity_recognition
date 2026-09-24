@@ -7,8 +7,8 @@ architecture / conventions live in the `CLAUDE.md` files instead.
 ## Current status
 
 - `flutter analyze`: clean
-- `flutter test`: 1 passing (theme smoke test)
-- Last session end: 2026-05-18
+- `flutter test`: 7 passing (theme smoke test + HarApi tests)
+- Last session end: 2026-09-24
 
 ## Next steps (not done yet)
 
@@ -26,3 +26,17 @@ architecture / conventions live in the `CLAUDE.md` files instead.
 - Android release signing config (still using debug keys via a TODO in
   `android/app/build.gradle.kts`).
 - Privacy policy URL for Play Store / App Store listing.
+
+## 2026-09-24
+
+- Consent text updated: it still said uploads were a "future version"
+  feature. It now describes the opt-in upload and server-side deletion. The
+  consent key was bumped to `consent_accepted_v2`, so existing users re-consent
+  once (returning users skip onboarding).
+- Deleting an uploaded session now deletes it on the backend too, and
+  "Delete all data" calls the new backend `DELETE /v1/users/{id}` before the
+  local wipe.
+- Re-upload now works: the backend answers 200 for a session it already has
+  (previously 409, which the app reported as a failure).
+- `HarApi.uploadSession` now sends through the injected client (it was
+  using a throwaway default client). Added `test/har_api_test.dart`.

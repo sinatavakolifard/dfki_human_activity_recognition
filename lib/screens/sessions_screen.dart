@@ -100,11 +100,23 @@ class _SessionsScreenState extends State<SessionsScreen> {
   }
 
   Future<void> _delete(SessionMetadata s) async {
+    final backend = widget.storage.backendConfig;
+    final onServer = s.isUploaded;
+    final canDeleteRemote = onServer && backend.isConfigured;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete session?'),
-        content: const Text('The CSV file will be removed from this device.'),
+        content: Text(
+          !onServer
+              ? 'The CSV file will be removed from this device.'
+              : canDeleteRemote
+                  ? 'The recording will be removed from this device and '
+                      'from the research server.'
+                  : 'The CSV file will be removed from this device. The '
+                      'uploaded copy stays on the research server because no '
+                      'backend is configured in Preferences.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -118,6 +130,26 @@ class _SessionsScreenState extends State<SessionsScreen> {
       ),
     );
     if (ok == true) {
+      // Server first: if it fails, keep the local entry (which remembers the
+      // session was uploaded) so the user can retry.
+      if (canDeleteRemote) {
+        final api = HarApi(baseUrl: backend.baseUrl, apiKey: backend.apiKey);
+        try {
+          await api.deleteSession(s.sessionId);
+        } catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Could not delete from the server: $e. Nothing was deleted.',
+              ),
+            ),
+          );
+          return;
+        } finally {
+          api.close();
+        }
+      }
       await widget.storage.deleteSession(s.sessionId);
       if (!mounted) return;
       setState(() {

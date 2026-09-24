@@ -97,6 +97,50 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
     }
   }
 
+  /// Erases this user's data on the backend. Returns whether the local wipe
+  /// should go ahead: true on success or when there is no backend to call;
+  /// on failure the user decides whether to wipe locally anyway.
+  Future<bool> _deleteServerData() async {
+    final backend = widget.storage.backendConfig;
+    final profile = widget.storage.userProfile;
+    if (!backend.isConfigured || profile == null) return true;
+
+    final api = HarApi(baseUrl: backend.baseUrl, apiKey: backend.apiKey);
+    Object? error;
+    try {
+      await api.deleteUser(profile.userId);
+      return true;
+    } catch (e) {
+      error = e;
+    } finally {
+      api.close();
+    }
+    if (!mounted) return false;
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Server data not deleted'),
+        content: Text(
+          'Could not delete your data from the research server: $error\n\n'
+          'Delete the data on this device anyway? Uploaded recordings would '
+          'stay on the server, and this device would no longer be able to '
+          'delete them.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.tonal(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete on device only'),
+          ),
+        ],
+      ),
+    );
+    return proceed == true;
+  }
+
   Future<void> _confirmDeleteAll() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -104,6 +148,7 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
         title: const Text('Delete all data?'),
         content: const Text(
           'This removes every saved recording and resets your profile. '
+          'Anything you uploaded is deleted from the research server too. '
           'This cannot be undone.',
         ),
         actions: [
@@ -119,6 +164,9 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
       ),
     );
     if (confirmed == true) {
+      // Must run before wipeAll(), which forgets the backend config and the
+      // user id we need to address the server.
+      if (!await _deleteServerData()) return;
       await widget.storage.wipeAll();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -238,7 +286,8 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
             Text(
               'HAR App only records IMU data (accelerometer, gyroscope, '
               'magnetometer) while a session is active. Recordings stay on '
-              'this device unless you opt in to backend uploads above.',
+              'this device unless you opt in to backend uploads above. '
+              'Deleting all data also erases what you uploaded.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/storage_service.dart';
+import 'home_screen.dart';
 import 'onboarding_screen.dart';
 
 class ConsentScreen extends StatelessWidget {
@@ -9,12 +10,17 @@ class ConsentScreen extends StatelessWidget {
   final StorageService storage;
 
   Future<void> _accept(BuildContext context) async {
+    // Existing users re-accepting after a consent-text change already have a
+    // profile; send them straight home instead of through onboarding.
+    final returningUser = storage.userProfile != null;
     await storage.setConsentAccepted(true);
     await storage.ensureUserProfile();
     if (!context.mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) => OnboardingScreen(storage: storage, isFirstRun: true),
+        builder: (_) => returningUser
+            ? HomeScreen(storage: storage)
+            : OnboardingScreen(storage: storage, isFirstRun: true),
       ),
     );
   }
@@ -84,9 +90,11 @@ class ConsentScreen extends StatelessWidget {
                         icon: Icons.storage,
                         title: 'Where the data is stored',
                         body:
-                            'Recordings are saved on this device. A future '
-                            'version may offer to upload them to a research '
-                            'database; that will be opt-in.',
+                            'Recordings are saved on this device. If you turn '
+                            'on "Upload recordings" in Preferences, each '
+                            'recording and your optional profile (age, height, '
+                            'weight, gender) are also sent to the research '
+                            'server. Uploads are off by default.',
                       ),
                       _Section(
                         icon: Icons.play_circle_outline,
@@ -94,7 +102,9 @@ class ConsentScreen extends StatelessWidget {
                         body:
                             'Recording only happens while you hold a session '
                             'open. Tap Stop any time to end it. Delete any '
-                            'recording from the Sessions list.',
+                            'recording from the Sessions list, or everything '
+                            'from Preferences. Deleting also removes the '
+                            'uploaded copy from the research server.',
                       ),
                     ],
                   ),

@@ -18,7 +18,7 @@ every screen via constructor. Do not build a second instance.
 
 | Key | Type | Purpose |
 | --- | --- | --- |
-| `consent_accepted_v1` | bool | Consent gate for `_Router` |
+| `consent_accepted_v2` | bool | Consent gate for `_Router`. Version tracks the consent *text*, not the encoding: bump it to force re-consent |
 | `user_profile_v1` | String (JSON) | `UserProfile.encode()` |
 | `max_recording_minutes` | int | From `preferences_screen.dart` chips (5/15/30/60/120) |
 | `sessions_index_v1` | StringList | Encoded `SessionMetadata` entries |
@@ -98,8 +98,8 @@ key / URL can change from Preferences at any time.
 ### Timeouts
 
 - `_defaultTimeout = 30s` for JSON endpoints (`upsertUser`, `deleteSession`,
-  `health`).
-- Upload uses `5 minutes` (`har_api.dart:107`). Coordinated with the
+  `deleteUser`, `health`).
+- Upload uses `5 minutes` (`har_api.dart:112`). Coordinated with the
   backend's Caddy read/write timeouts (10 minutes) — do not tighten
   without checking the backend Caddyfile.
 
@@ -120,8 +120,13 @@ mismatches with HTTP 400 (see the backend's
 - Read the **uncompressed** CSV to compute `sha256` and `csv_uncompressed_bytes`.
 - Gzip *only for transport*.
 
-`deleteSession` treats 404 as a success (`har_api.dart:126`) — deleting an
-already-deleted session is a no-op, not an error.
+Responses: 201 = stored, 200 = the server already had this exact session
+(retry after a lost response), 409 = the id is taken by different content.
+Any 2xx is success. The request goes through the injected `_client`, so
+`test/har_api_test.dart` can drive it with `MockClient`.
+
+`deleteSession` and `deleteUser` treat 404 as success. Deleting something
+already gone (or a user that never uploaded) is a no-op, not an error.
 
 ### Gender mapping
 

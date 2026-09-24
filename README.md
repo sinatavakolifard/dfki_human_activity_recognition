@@ -29,10 +29,12 @@ device by default; users can opt in to uploading them to the sibling
    prompts the user to add a label or skip.
 4. **Preferences screen** (`lib/screens/preferences_screen.dart`) — choice
    chips for max recording time (5, 15, 30, 60, 120 min). Destructive
-   "delete all data" action with confirmation dialog.
+   "delete all data" action with confirmation dialog; it also erases the
+   user's uploaded data from the backend.
 5. **Sessions screen** (`lib/screens/sessions_screen.dart`) — lists saved
    sessions with start time, duration, sample count, target Hz, and upload
    status. Per-session share (CSV), upload-to-backend, and delete actions.
+   Deleting an uploaded session removes the server copy too.
 6. **Backend uploads** (opt-in) — when configured in Preferences, completed
    recordings are sent to the sibling `dfki_har_backend` FastAPI service
    (see `lib/services/har_api.dart`). Failures keep the local CSV so the

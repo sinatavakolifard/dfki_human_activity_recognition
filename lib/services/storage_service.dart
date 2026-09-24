@@ -51,7 +51,9 @@ class BackendConfig {
 }
 
 class StorageService {
-  static const _kConsentAccepted = 'consent_accepted_v1';
+  // Bump the version whenever the consent text changes materially, so users
+  // who agreed to the old text are asked again. v2: backend uploads exist.
+  static const _kConsentAccepted = 'consent_accepted_v2';
   static const _kUserProfile = 'user_profile_v1';
   static const _kMaxRecordingMinutes = 'max_recording_minutes';
   static const _kSessionsIndex = 'sessions_index_v1';

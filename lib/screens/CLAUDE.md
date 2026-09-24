@@ -62,6 +62,10 @@ ConsentScreen ──[accept]──> OnboardingScreen(isFirstRun: true) ──[Co
   next real upload.
 - **"Delete all" wipes SharedPreferences too** — the app will re-enter
   the consent flow on next launch. Keep the confirmation dialog.
+- **"Delete all" erases server data first** (`_deleteServerData` →
+  `DELETE /v1/users/{id}`). It must run before `wipeAll()`, which forgets
+  the user id and backend config. On failure the user chooses Cancel or
+  "Delete on device only".
 
 ### SessionsScreen
 
@@ -76,10 +80,13 @@ ConsentScreen ──[accept]──> OnboardingScreen(isFirstRun: true) ──[Co
 - **List title falls back to timestamp** when `description` is null/empty.
   The stats line always shows duration · samples · target Hz. The status
   line ends with either "Not uploaded" or `Uploaded <timestamp>`.
-- **"Re-upload" and "Upload to backend" are the same action** — the label
-  just adapts to whether `isUploaded`. The backend will 409 on duplicate
-  session IDs, so re-upload will fail unless the session was deleted
-  server-side first. (Consider surfacing this if it becomes a common trap.)
+- **"Re-upload" and "Upload to backend" are the same action**. The label
+  just adapts to whether `isUploaded`. Re-upload is safe: the backend
+  answers 200 when it already has the session.
+- **Delete of an uploaded session deletes the server copy first** (when a
+  backend is configured). If that fails, nothing is deleted locally and a
+  SnackBar says so. With no backend configured, the dialog warns that the
+  server copy stays.
 
 ### OnboardingScreen
 
@@ -93,6 +100,9 @@ ConsentScreen ──[accept]──> OnboardingScreen(isFirstRun: true) ──[Co
 
 ### ConsentScreen
 
+- **Consent key is versioned** (`consent_accepted_v2`). Change the copy
+  materially → bump the key in `StorageService`. `_accept` sends users who
+  already have a profile (i.e. re-consenting) straight to Home.
 - **Stateless.** All copy is inline; sections use a private `_Section`
   helper widget at the bottom of the file. If you translate the app, this
   is one of the two screens with the most user-facing prose (the other is

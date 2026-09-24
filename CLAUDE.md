@@ -24,7 +24,7 @@ lib/
   models/        # plain data classes — see lib/models/CLAUDE.md
   services/      # StorageService, SensorService, HarApi — see lib/services/CLAUDE.md
   screens/       # 5 screens, see lib/screens/CLAUDE.md
-test/            # widget tests (1 smoke test today)
+test/            # theme smoke test + HarApi tests (MockClient)
 android/         # AndroidManifest with sensor uses-feature + INTERNET
 ios/             # Info.plist with NSMotionUsageDescription
 pubspec.yaml
@@ -38,8 +38,11 @@ analysis_options.yaml  # flutter_lints defaults, excludes build/ + platform dirs
   `user_profile_v1`. No login, no account system, no server-assigned IDs.
   Backend accepts whatever UUID the client sends.
 - **Consent gate.** First launch shows `ConsentScreen`; nothing else is
-  reachable until `consent_accepted_v1` is `true`. `_Router` in
-  `main.dart:33` implements the branch.
+  reachable until `consent_accepted_v2` is `true`. `_Router` in
+  `main.dart:33` implements the branch. **Bump the key's version whenever
+  the consent text changes materially** so existing users re-consent
+  (v1 → v2 happened when backend uploads shipped). Returning users with a
+  profile go from consent straight to Home.
 - **34 Hz is the target sample rate.** Wired at
   `HomeScreen._targetHz = 34` (`home_screen.dart:28`) and
   `SensorService(targetHz: 34)`. The `SensorSample.csvHeader` order and the
@@ -53,6 +56,10 @@ analysis_options.yaml  # flutter_lints defaults, excludes build/ + platform dirs
   API key + upload toggle are all user-set in `PreferencesScreen`; the
   toggle refuses to turn on unless both fields are filled
   (`preferences_screen.dart:57-70`).
+- **Deletes hit the server first, then the device.** Per-session delete and
+  "Delete all" call the backend before touching local data, so a failed
+  server delete leaves the local record (which knows what was uploaded) for
+  a retry. "Delete all" lets the user fall back to a device-only wipe.
 - **Upload never destroys the local CSV.** A failed upload just leaves
   `uploadedAt = null` in the session index so the user can retry from
   `SessionsScreen`. If you add auto-cleanup, gate it on `isUploaded`.
@@ -69,6 +76,11 @@ client. Contract summary:
 - `POST /v1/sessions` — multipart: JSON `metadata` field + gzipped CSV
   `file` field. Server re-validates `csv_sha256` and `csv_uncompressed_bytes`;
   the client must send the truth (see `HarApi.uploadSession:83-105`).
+  Answers 201 for a new session and 200 for a retry of one the server
+  already has; 409 only for a genuine id clash.
+- `DELETE /v1/sessions/{id}` — Sessions screen delete of an uploaded session.
+- `DELETE /v1/users/{userId}` — Preferences "Delete all"; erases the profile
+  and all uploaded sessions server-side.
 - `GET /health` — used by the "Test connection" button in Preferences.
 
 Gender enum ↔ backend string mapping is centralized in
@@ -116,7 +128,7 @@ added:
 flutter pub get
 flutter run                 # device or emulator
 flutter analyze             # currently clean
-flutter test                # 1 passing smoke test
+flutter test                # 7 passing
 flutter build apk --release # Android
 flutter build ipa --release # iOS (needs macOS + Xcode)
 ```
