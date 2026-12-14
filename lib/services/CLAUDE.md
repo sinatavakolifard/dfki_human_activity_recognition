@@ -1,6 +1,6 @@
 # CLAUDE.md — lib/services/
 
-Everything with side effects lives here. Three services, each with a single
+Everything with side effects lives here. Five services, each with a single
 responsibility:
 
 | File | What it owns |
@@ -8,6 +8,8 @@ responsibility:
 | `storage_service.dart` | SharedPreferences keys, CSV file layout on disk, sessions index CRUD |
 | `sensor_service.dart` | IMU stream fan-in + timer-driven emission + `SessionWriter` |
 | `har_api.dart` | HTTP client for the FastAPI backend |
+| `upload_queue.dart` | Every session upload, dedup, automatic retry with backoff |
+| `recording_keep_alive.dart` | Screen wakelock + Android foreground service during a recording |
 
 ## StorageService
 
@@ -21,6 +23,7 @@ every screen via constructor. Do not build a second instance.
 | `consent_accepted_v2` | bool | Consent gate for `_Router`. Version tracks the consent *text*, not the encoding: bump it to force re-consent |
 | `user_profile_v1` | String (JSON) | `UserProfile.encode()` |
 | `max_recording_minutes` | int | From `preferences_screen.dart` chips (5/15/30/60/120) |
+| `keep_screen_on_while_recording` | bool | Wakelock during recording; default `true` |
 | `sessions_index_v1` | StringList | Encoded `SessionMetadata` entries |
 | `backend_base_url` | String | User-entered backend URL |
 | `backend_api_key` | String | `X-API-Key` value |
@@ -50,8 +53,9 @@ migration path rather than silently reading garbage.
 - Sorted **newest first** by `startedAt` on read (`listSessions`).
 - `addSession` appends; **no dedup**. Session UUIDs are v4 so collisions
   are effectively impossible, but nothing enforces uniqueness at this layer.
-- `markSessionUploaded` rewrites the whole list. Fine at current scale (~
-  handful of sessions per user), watch it if that ever changes.
+- `markSessionUploaded` / `setSessionDescription` rewrite the whole list
+  (`_updateSession`). Fine at current scale (~ handful of sessions per
+  user), watch it if that ever changes.
 
 ## SensorService
 
@@ -90,9 +94,11 @@ before writing metadata — the final flush happens there.
 
 ## HarApi
 
-Thin HTTP client. **Instances are per-call**: the callers in
-`home_screen.dart` and `sessions_screen.dart` build a `HarApi`, use it in a
-`try`/`finally`, and `close()` it. Do not cache one at file scope — API
+Thin HTTP client. **Instances are per-call**: callers (`UploadQueue`, the
+delete paths in `sessions_screen.dart` and `preferences_screen.dart`, and
+"Test connection") build a `HarApi`, use it in a `try`/`finally`, and
+`close()` it. Uploads go through `UploadQueue`, never straight to
+`HarApi.uploadSession` from a screen. Do not cache one at file scope — API
 key / URL can change from Preferences at any time.
 
 ### Timeouts
@@ -142,3 +148,46 @@ backend.
 - Everything else throws `HarApiException` on non-2xx and lets the caller
   surface a SnackBar. Callers must always wrap in `try`/`finally` and
   `close()` the client.
+
+## UploadQueue
+
+One instance, owned by `HomeScreen` (created with it, disposed with it) and
+passed to `SessionsScreen` / `PreferencesScreen` by constructor.
+
+- **`upload(session)`** — the only way to send a session. Joins an upload
+  of the same id already in flight (`_inFlight`), so Stop, the manual menu
+  item and a retry pass never send twice. Throws on failure.
+- **`kick()`** — starts a retry pass over `pending()` (not uploaded, not
+  rejected, not blocked) when uploads are opted in and the queue is not
+  `paused`. HomeScreen kicks on init, on `AppLifecycleState.resumed`, and
+  by unpausing after Stop; Preferences kicks when uploads are switched on.
+- **Backoff**: a failed pass (network, 5xx, 401/403, 408/429) stops at the
+  first failure and schedules the next pass at `minBackoff` (1 min),
+  doubling to `maxBackoff` (30 min); a clean pass resets it. A failure
+  from an explicit `upload` outside a pass schedules one too.
+- **Permanent rejections** (400, 409, 413, 422, or a missing CSV) go into
+  `_rejected` and are skipped until the next app start — retrying the
+  same bytes cannot succeed. Manual upload still tries them.
+- **`paused`** — set by HomeScreen for the whole recording (gzip + read of
+  a CSV mid-recording causes sample jitter) and until the label dialog
+  after Stop is answered, so a session isn't uploaded unlabelled. Explicit
+  `upload` calls ignore it.
+- **`whileBlocked(id, action)`** — for deletes: blocks new uploads of `id`,
+  waits for a running one, then runs `action`. Without it an upload could
+  land after the server delete and leave an orphan.
+- **`idle()`** — waits for every upload and pass. Delete-all uses
+  `paused = true` + `idle()` before `DELETE /v1/users/{id}`.
+- `events` (broadcast) fires after every attempt; `SessionsScreen`
+  refreshes its list from it.
+- Tests: `test/upload_queue_test.dart` injects `apiFactory` (MockClient)
+  and `fileFor` (temp dir) so no path_provider plugin is needed.
+
+## RecordingKeepAlive
+
+Per-recording helper owned by `HomeScreen`. `begin(keepScreenOn:)` enables
+`wakelock_plus` (if the preference is on) and, on Android, starts the
+native `RecordingService` via the `de.dfki.har_app/recording_service`
+channel; it returns a user-facing warning string if the service could not
+start (recording then only survives in the foreground). `end()` is
+idempotent and undoes both — HomeScreen calls it from `_stop`, its
+`finally`, `_cleanupFailedStart` and `dispose`. iOS gets only the wakelock.

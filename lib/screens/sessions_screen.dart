@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -7,11 +7,17 @@ import 'package:share_plus/share_plus.dart';
 import '../models/session.dart';
 import '../services/har_api.dart';
 import '../services/storage_service.dart';
+import '../services/upload_queue.dart';
 
 class SessionsScreen extends StatefulWidget {
-  const SessionsScreen({super.key, required this.storage});
+  const SessionsScreen({
+    super.key,
+    required this.storage,
+    required this.uploads,
+  });
 
   final StorageService storage;
+  final UploadQueue uploads;
 
   @override
   State<SessionsScreen> createState() => _SessionsScreenState();
@@ -19,12 +25,23 @@ class SessionsScreen extends StatefulWidget {
 
 class _SessionsScreenState extends State<SessionsScreen> {
   late List<SessionMetadata> _sessions;
-  final Set<String> _uploading = <String>{};
+  late final StreamSubscription<UploadEvent> _uploadEvents;
 
   @override
   void initState() {
     super.initState();
     _sessions = widget.storage.listSessions();
+    // Uploads also finish in the background (retry queue, Stop on Home), so
+    // refresh whenever any of them completes.
+    _uploadEvents = widget.uploads.events.listen((_) {
+      if (mounted) setState(() => _sessions = widget.storage.listSessions());
+    });
+  }
+
+  @override
+  void dispose() {
+    _uploadEvents.cancel();
+    super.dispose();
   }
 
   Future<void> _share(SessionMetadata s) async {
@@ -47,44 +64,12 @@ class _SessionsScreenState extends State<SessionsScreen> {
       );
       return;
     }
-    final profile = widget.storage.userProfile;
-    if (profile == null) return;
-    final path = await widget.storage.sessionFileFullPath(s.relativePath);
-    final file = File(path);
-    if (!await file.exists()) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Local CSV is missing.')),
-      );
-      return;
-    }
 
-    setState(() => _uploading.add(s.sessionId));
-    final api = HarApi(baseUrl: backend.baseUrl, apiKey: backend.apiKey);
+    final upload = widget.uploads.upload(s);
+    setState(() {}); // show the spinner
     try {
-      await api.upsertUser(
-        userId: profile.userId,
-        ageYears: profile.ageYears,
-        heightCm: profile.heightCm,
-        weightKg: profile.weightKg,
-        gender: profile.gender,
-      );
-      await api.uploadSession(
-        sessionId: s.sessionId,
-        userId: s.userId,
-        startedAt: s.startedAt,
-        duration: s.duration,
-        sampleCount: s.sampleCount,
-        targetHz: s.targetHz,
-        description: s.description,
-        csvFile: file,
-      );
-      await widget.storage
-          .markSessionUploaded(s.sessionId, DateTime.now());
+      await upload;
       if (!mounted) return;
-      setState(() {
-        _sessions = widget.storage.listSessions();
-      });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Uploaded.')),
       );
@@ -94,8 +79,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
         SnackBar(content: Text('Upload failed: $e')),
       );
     } finally {
-      api.close();
-      if (mounted) setState(() => _uploading.remove(s.sessionId));
+      if (mounted) setState(() {});
     }
   }
 
@@ -129,33 +113,44 @@ class _SessionsScreenState extends State<SessionsScreen> {
         ],
       ),
     );
-    if (ok == true) {
+    if (ok != true) return;
+
+    // Hold off uploads of this session while deleting: one may have started
+    // while the dialog was open, and its server copy must be deleted too.
+    final error = await widget.uploads.whileBlocked(s.sessionId, () async {
+      final stored = widget.storage
+          .listSessions()
+          .where((e) => e.sessionId == s.sessionId)
+          .firstOrNull;
+      if (stored == null) return null;
       // Server first: if it fails, keep the local entry (which remembers the
       // session was uploaded) so the user can retry.
-      if (canDeleteRemote) {
+      if (stored.isUploaded && backend.isConfigured) {
         final api = HarApi(baseUrl: backend.baseUrl, apiKey: backend.apiKey);
         try {
           await api.deleteSession(s.sessionId);
         } catch (e) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Could not delete from the server: $e. Nothing was deleted.',
-              ),
-            ),
-          );
-          return;
+          return e;
         } finally {
           api.close();
         }
       }
       await widget.storage.deleteSession(s.sessionId);
-      if (!mounted) return;
-      setState(() {
-        _sessions = widget.storage.listSessions();
-      });
+      return null;
+    });
+    if (!mounted) return;
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Could not delete from the server: $error. Nothing was deleted.',
+          ),
+        ),
+      );
     }
+    setState(() {
+      _sessions = widget.storage.listSessions();
+    });
   }
 
   @override
@@ -190,7 +185,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
                       '${duration.inMinutes}m ${duration.inSeconds % 60}s';
                   final hasDesc =
                       s.description != null && s.description!.isNotEmpty;
-                  final uploading = _uploading.contains(s.sessionId);
+                  final uploading = widget.uploads.isUploading(s.sessionId);
                   final stats =
                       '$durText · ${s.sampleCount} samples · ${s.targetHz} Hz';
                   final statusLine = uploading

@@ -5,6 +5,18 @@
          release builds have no network access at all. -->
     <uses-permission android:name="android.permission.INTERNET"/>
 
+    <!-- Background recording (RecordingService). The "health" foreground
+         service type covers fitness / activity tracking; on Android 14+ it
+         needs one of a few sensor permissions, and HIGH_SAMPLING_RATE_SENSORS
+         is the one granted at install time without a prompt. WAKE_LOCK keeps
+         the CPU (not the screen) awake while recording with the screen off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH"/>
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- Android 13+: lets the ongoing "Recording" notification show. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="true"/>
     <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="true"/>
     <uses-feature android:name="android.hardware.sensor.compass" android:required="true"/>
@@ -31,6 +43,11 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <service
+            android:name=".RecordingService"
+            android:exported="false"
+            android:stopWithTask="true"
+            android:foregroundServiceType="health"/>
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

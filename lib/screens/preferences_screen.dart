@@ -1,12 +1,20 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../services/har_api.dart';
 import '../services/storage_service.dart';
+import '../services/upload_queue.dart';
 
 class PreferencesScreen extends StatefulWidget {
-  const PreferencesScreen({super.key, required this.storage});
+  const PreferencesScreen({
+    super.key,
+    required this.storage,
+    required this.uploads,
+  });
 
   final StorageService storage;
+  final UploadQueue uploads;
 
   @override
   State<PreferencesScreen> createState() => _PreferencesScreenState();
@@ -43,6 +51,13 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
     setState(() => _prefs = updated);
   }
 
+  Future<void> _setKeepScreenOn(bool value) async {
+    final updated = _prefs.copyWith(keepScreenOnWhileRecording: value);
+    await widget.storage.savePreferences(updated);
+    if (!mounted) return;
+    setState(() => _prefs = updated);
+  }
+
   Future<void> _saveBackend({bool? uploadOptIn}) async {
     final updated = _backend.copyWith(
       baseUrl: _baseUrlCtl.text.trim(),
@@ -67,6 +82,8 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
       return;
     }
     await _saveBackend(uploadOptIn: value);
+    // Turning uploads on sends anything recorded while they were off.
+    if (value) widget.uploads.kick();
   }
 
   Future<void> _testConnection() async {
@@ -164,10 +181,19 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
       ),
     );
     if (confirmed == true) {
+      // No upload may land after the server erase, or it would recreate data
+      // this device can no longer delete.
+      widget.uploads.paused = true;
+      await widget.uploads.idle();
       // Must run before wipeAll(), which forgets the backend config and the
       // user id we need to address the server.
-      if (!await _deleteServerData()) return;
+      if (!await _deleteServerData()) {
+        widget.uploads.paused = false;
+        return;
+      }
       await widget.storage.wipeAll();
+      // Nothing left to upload, and the backend config is gone.
+      widget.uploads.paused = false;
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('All data deleted')),
@@ -207,13 +233,28 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
                   ),
               ],
             ),
+            const SizedBox(height: 8),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Keep screen on while recording'),
+              subtitle: Text(
+                Platform.isAndroid
+                    ? 'Recording continues with the screen off either way. '
+                        'Keeping it on lets you watch the live values.'
+                    : 'Recording pauses when the screen turns off, so leave '
+                        'this on.',
+              ),
+              value: _prefs.keepScreenOnWhileRecording,
+              onChanged: _setKeepScreenOn,
+            ),
             const SizedBox(height: 32),
             Text('Backend uploads', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
             Text(
               'Optionally send completed recordings to a research server. '
               'Uploads only happen when you turn the switch on; data otherwise '
-              'stays on this device.',
+              'stays on this device. Failed uploads are retried automatically '
+              'while the app is open.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

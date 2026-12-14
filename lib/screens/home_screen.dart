@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -7,10 +6,10 @@ import 'package:uuid/uuid.dart';
 
 import '../models/sensor_sample.dart';
 import '../models/session.dart';
-import '../models/user_profile.dart';
-import '../services/har_api.dart';
+import '../services/recording_keep_alive.dart';
 import '../services/sensor_service.dart';
 import '../services/storage_service.dart';
+import '../services/upload_queue.dart';
 import 'onboarding_screen.dart';
 import 'preferences_screen.dart';
 import 'sessions_screen.dart';
@@ -29,6 +28,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   final SensorService _service = SensorService(targetHz: _targetHz);
   final TextEditingController _descriptionCtl = TextEditingController();
+  final RecordingKeepAlive _keepAlive = RecordingKeepAlive();
+  late final UploadQueue _uploads = UploadQueue(widget.storage);
   StreamSubscription<SensorSample>? _sub;
   SessionWriter? _writer;
   Timer? _elapsedTimer;
@@ -45,11 +46,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Retry anything that failed to upload in an earlier run.
+    _uploads.kick();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _uploads.kick();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _uploads.dispose();
+    _keepAlive.end();
     _sub?.cancel();
     _elapsedTimer?.cancel();
     _autoStopTimer?.cancel();
@@ -102,7 +112,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       // Reference profile to avoid unused variable warnings in release.
       assert(profile.userId.isNotEmpty);
 
+      // No automatic uploads mid-recording: reading and gzipping a CSV can
+      // cause sample jitter.
+      _uploads.paused = true;
+      final warning = await _keepAlive.begin(
+        keepScreenOn: prefs.keepScreenOnWhileRecording,
+      );
+
       setState(() => _isRecording = true);
+      if (warning != null && mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(warning)));
+      }
     } catch (e) {
       await _cleanupFailedStart();
       if (mounted) {
@@ -123,6 +144,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _writer?.close();
     _writer = null;
     await _service.stop();
+    await _keepAlive.end();
+    _uploads.paused = false;
     _isRecording = false;
   }
 
@@ -141,16 +164,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _elapsedTimer?.cancel();
       _autoStopTimer?.cancel();
       await writer?.close();
+      await _keepAlive.end();
 
-      String description = _descriptionCtl.text.trim();
-      if (description.isEmpty && mounted) {
-        final fromDialog = await _promptForDescription();
-        description = (fromDialog ?? '').trim();
-      }
-
+      // Save before asking for a label: an auto-stop can happen with the app
+      // in the background, and the dialog then waits until the user returns.
+      final description = _descriptionCtl.text.trim();
       final profile = await widget.storage.ensureUserProfile();
       final relative = 'sessions/$sessionId.csv';
-      final metadata = SessionMetadata(
+      var metadata = SessionMetadata(
         sessionId: sessionId,
         userId: profile.userId,
         startedAt: startedAt,
@@ -163,6 +184,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await widget.storage.addSession(metadata);
       _descriptionCtl.clear();
 
+      // The upload queue stays paused until `finally`, so the session is not
+      // sent before it has its label.
+      if (description.isEmpty && mounted) {
+        final label = ((await _promptForDescription()) ?? '').trim();
+        if (label.isNotEmpty) {
+          await widget.storage.setSessionDescription(sessionId, label);
+          metadata = metadata.copyWith(description: label);
+        }
+      }
+
       if (!mounted) return;
       final seconds = endedAt.difference(startedAt).inSeconds;
       final msg = reason == 'auto'
@@ -171,7 +202,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           : 'Saved $_samplesWritten samples (${seconds}s).';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
 
-      unawaited(_maybeUploadSession(metadata, profile));
+      unawaited(_maybeUploadSession(metadata));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -179,6 +210,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ).showSnackBar(SnackBar(content: Text('Error stopping: $e')));
       }
     } finally {
+      // Idempotent: also covers a throw before the end() above.
+      await _keepAlive.end();
+      // Starts a retry pass for older pending sessions. The upload started
+      // above is already in flight, so the pass joins it instead of sending
+      // it twice.
+      _uploads.paused = false;
       _writer = null;
       _currentSessionId = null;
       if (mounted) {
@@ -198,38 +235,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _maybeUploadSession(
-    SessionMetadata metadata,
-    UserProfile profile,
-  ) async {
-    final backend = widget.storage.backendConfig;
-    if (!backend.isReadyForUpload) return;
-    final path =
-        await widget.storage.sessionFileFullPath(metadata.relativePath);
-    final file = File(path);
-    if (!await file.exists()) return;
-
-    final api = HarApi(baseUrl: backend.baseUrl, apiKey: backend.apiKey);
+  /// Uploads the session that just finished. On failure the queue schedules
+  /// a retry by itself.
+  Future<void> _maybeUploadSession(SessionMetadata metadata) async {
+    if (!widget.storage.backendConfig.isReadyForUpload) return;
     try {
-      await api.upsertUser(
-        userId: profile.userId,
-        ageYears: profile.ageYears,
-        heightCm: profile.heightCm,
-        weightKg: profile.weightKg,
-        gender: profile.gender,
-      );
-      await api.uploadSession(
-        sessionId: metadata.sessionId,
-        userId: metadata.userId,
-        startedAt: metadata.startedAt,
-        duration: metadata.duration,
-        sampleCount: metadata.sampleCount,
-        targetHz: metadata.targetHz,
-        description: metadata.description,
-        csvFile: file,
-      );
-      await widget.storage
-          .markSessionUploaded(metadata.sessionId, DateTime.now());
+      await _uploads.upload(metadata);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Recording uploaded to backend.')),
@@ -238,11 +249,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Upload failed: $e. Retry from Sessions later.'),
+          content: Text(
+            'Upload failed: $e. The app will retry automatically; you can '
+            'also retry from Sessions.',
+          ),
         ),
       );
-    } finally {
-      api.close();
     }
   }
 
@@ -271,7 +283,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(
-                  builder: (_) => SessionsScreen(storage: widget.storage),
+                  builder: (_) => SessionsScreen(
+                    storage: widget.storage,
+                    uploads: _uploads,
+                  ),
                 ),
               );
             },
@@ -298,8 +313,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 : () async {
                     await Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) =>
-                            PreferencesScreen(storage: widget.storage),
+                        builder: (_) => PreferencesScreen(
+                          storage: widget.storage,
+                          uploads: _uploads,
+                        ),
                       ),
                     );
                     if (mounted) setState(() {});

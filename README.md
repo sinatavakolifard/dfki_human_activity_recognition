@@ -25,10 +25,15 @@ device by default; users can opt in to uploading them to the sibling
    Start/Stop button. Shows live IMU readout, elapsed time, sample counter.
    Auto-stops when the per-session maximum time is reached. Optional
    activity-description text field above the button (editable before,
-   during, and after recording); on Stop with an empty field, a dialog
-   prompts the user to add a label or skip.
+   during, and after recording); on Stop with an empty field, the session
+   is saved and a dialog then prompts the user to add a label or skip.
+   Recording keeps running with the screen off or the app in the
+   background on Android (an ongoing "Recording sensor data" notification
+   shows meanwhile); the screen can optionally be kept on while recording.
+   On iOS, recording pauses when the screen turns off.
 4. **Preferences screen** (`lib/screens/preferences_screen.dart`) — choice
-   chips for max recording time (5, 15, 30, 60, 120 min). Destructive
+   chips for max recording time (5, 15, 30, 60, 120 min) and a "Keep screen
+   on while recording" switch (on by default). Destructive
    "delete all data" action with confirmation dialog; it also erases the
    user's uploaded data from the backend.
 5. **Sessions screen** (`lib/screens/sessions_screen.dart`) — lists saved
@@ -37,8 +42,10 @@ device by default; users can opt in to uploading them to the sibling
    Deleting an uploaded session removes the server copy too.
 6. **Backend uploads** (opt-in) — when configured in Preferences, completed
    recordings are sent to the sibling `dfki_har_backend` FastAPI service
-   (see `lib/services/har_api.dart`). Failures keep the local CSV so the
-   user can retry from the Sessions list.
+   (see `lib/services/har_api.dart`). Failures keep the local CSV and are
+   retried automatically while the app is open (on launch, when it returns
+   to the foreground, and on a backoff timer from 1 to 30 minutes); the
+   user can also retry from the Sessions list.
 
 ## Data pipeline
 
@@ -67,6 +74,12 @@ device by default; users can opt in to uploading them to the sibling
 - iOS: `NSMotionUsageDescription` in `ios/Runner/Info.plist` explains motion
   sensor usage in user-facing terms. No other privacy-sensitive keys added.
 - Android: no runtime permissions required for accel/gyro/mag at 34 Hz.
+  Background recording uses a foreground service of type `health`, which
+  adds `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_HEALTH`,
+  `HIGH_SAMPLING_RATE_SENSORS` (granted at install, required by Android 14+
+  for that service type) and `WAKE_LOCK`. On Android 13+ the app asks for
+  `POST_NOTIFICATIONS` at the first recording so the ongoing notification
+  can show; recording works if the user declines.
   `uses-feature` declared for the three sensor families (not `required` for
   Play Store compatibility — see next-steps if a device lacks one).
 - User identity: random v4 UUID generated locally; no account system.
@@ -85,6 +98,7 @@ device by default; users can opt in to uploading them to the sibling
 - `share_plus: ^10.1.2` — system share sheet for CSVs
 - `http: ^1.2.2` — backend client
 - `crypto: ^3.0.5` — SHA-256 for upload integrity check
+- `wakelock_plus: ^1.5.2` — keep the screen on while recording (optional)
 
 ## Project layout
 
@@ -100,6 +114,8 @@ lib/
     storage_service.dart          # SharedPreferences + CSV file layout
     sensor_service.dart           # 34 Hz aligned IMU stream + SessionWriter
     har_api.dart                  # FastAPI client (upsertUser, uploadSession)
+    upload_queue.dart             # all uploads + automatic retry with backoff
+    recording_keep_alive.dart     # screen wakelock + Android foreground service
   screens/
     consent_screen.dart
     onboarding_screen.dart
@@ -124,6 +140,15 @@ lib/
   retry. Backend integrity is enforced server-side via SHA-256 +
   uncompressed-length checks on the gzipped CSV (see
   `../dfki_har_backend/README.md`).
+- **Background recording via a small native service**, not a plugin.
+  `android/app/src/main/kotlin/de/dfki/har_app/RecordingService.kt` only
+  holds the foreground state and a CPU wake lock; sampling stays in the
+  main Dart isolate. The `flutter_foreground_task` plugin was tried and
+  dropped because it registers an iOS background-fetch task at launch,
+  which needs iOS background modes this app does not use.
+- **Upload retries only while the app runs.** There is no OS-scheduled
+  background job (WorkManager / BGTaskScheduler); pending uploads go out
+  the next time the app is opened.
 
 ## How to run
 
@@ -155,8 +180,9 @@ ingests gzipped session CSVs. To send recordings there:
    - **API key** — the `HAR_API_KEY` value from `../dfki_har_backend/.env`.
 3. Tap **Test connection** — it hits `/health` and snackbar-confirms.
 4. Flip **Upload recordings** on. From then on, every Stop pushes the
-   gzipped CSV; older recordings can be sent from Sessions via the popup
-   menu → *Upload to backend*.
+   gzipped CSV, and anything not yet uploaded (including recordings made
+   while the switch was off) is sent automatically. Single recordings can
+   also be sent from Sessions via the popup menu → *Upload to backend*.
 
 See `../dfki_har_backend/README.md` for the API surface, deploy notes, and
 how to inspect stored sessions via psql or curl.

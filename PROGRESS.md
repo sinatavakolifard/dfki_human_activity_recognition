@@ -7,20 +7,19 @@ architecture / conventions live in the `CLAUDE.md` files instead.
 ## Current status
 
 - `flutter analyze`: clean
-- `flutter test`: 7 passing (theme smoke test + HarApi tests)
-- Last session end: 2026-09-24
+- `flutter test`: 15 passing (theme smoke test, HarApi, UploadQueue)
+- `flutter build apk --debug`: builds
+- Last session end: 2026-12-10
 
 ## Next steps (not done yet)
 
-- Wakelock while recording (add `wakelock_plus`) so the screen does not
-  sleep mid-session. The old `keepScreenOnWhileRecording` preference was
-  removed because it was wired to a no-op; reintroduce it together with the
-  dependency.
-- Background recording on Android via a foreground service. Currently a
-  screen lock or app backgrounding will pause the sensor streams.
-- Background retry queue for failed uploads (currently the user has to tap
-  "Upload to backend" from the Sessions screen). Today's wiring is one
-  attempt at stop time + manual retry.
+- Test background recording on real Android devices (13, 14, 15+):
+  screen off for a full session, notification permission declined,
+  OEM battery savers (Samsung, Xiaomi). Not yet done on hardware.
+- Optional: OS-scheduled upload retries (WorkManager) for when the app is
+  not opened again; today retries only run while the app process lives.
+- Optional: recover a session whose app was swiped away mid-recording (CSV
+  on disk, no index entry).
 - App icons and splash branding (still Flutter defaults).
 - Localization (currently English-only).
 - Android release signing config (still using debug keys via a TODO in
@@ -40,3 +39,25 @@ architecture / conventions live in the `CLAUDE.md` files instead.
   (previously 409, which the app reported as a failure).
 - `HarApi.uploadSession` now sends through the injected client (it was
   using a throwaway default client). Added `test/har_api_test.dart`.
+
+## 2026-12-10
+
+- Keep screen on while recording: `wakelock_plus` + the
+  `keep_screen_on_while_recording` preference (default on), switch in
+  Preferences → Recording.
+- Background recording on Android: native foreground service
+  `RecordingService.kt` (type `health`, partial wake lock, ongoing
+  notification) started/stopped from Dart via `RecordingKeepAlive` and a
+  method channel in `MainActivity.kt`. Sampling stays in the main isolate.
+  `flutter_foreground_task` was tried and removed: it registers an iOS
+  BGTask at launch, which would crash without new Info.plist background
+  modes. New manifest permissions: FOREGROUND_SERVICE(_HEALTH),
+  HIGH_SAMPLING_RATE_SENSORS, WAKE_LOCK, POST_NOTIFICATIONS.
+- Automatic upload retries: new `UploadQueue` (all uploads go through it).
+  Passes on launch, resume, after Stop and when uploads are switched on;
+  exponential backoff 1 → 30 min; permanent 4xx rejections skipped; paused
+  while recording; deletes block uploads of the session (`whileBlocked`),
+  delete-all waits for `idle()`. Sessions screen refreshes on upload events.
+- Stop now saves the session before the label dialog (auto-stop in the
+  background used to leave it unsaved until the user came back).
+- Tests: `test/upload_queue_test.dart` (8 tests).

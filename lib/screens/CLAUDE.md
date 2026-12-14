@@ -30,7 +30,12 @@ ConsentScreen ──[accept]──> OnboardingScreen(isFirstRun: true) ──[Co
 ### HomeScreen
 
 - **Only one screen with real complexity.** Holds the SensorService,
-  writer, subscription, and two timers (elapsed + auto-stop).
+  writer, subscription, two timers (elapsed + auto-stop), the
+  `RecordingKeepAlive` and the app's single `UploadQueue` (passed to
+  Sessions and Preferences).
+- **Keep-alive spans the recording.** `_keepAlive.begin` at the end of
+  `_start`, `end()` in `_stop` right after the writer closes (and again in
+  `finally`), in `_cleanupFailedStart` and in `dispose`.
 - **Start/Stop is guarded by `_busy`.** Prevents double-tap between the
   async setup phases. Always set `_busy=true` at entry, clear in `finally`.
 - **`_cleanupFailedStart` exists** because a partial start can leave any of
@@ -39,11 +44,16 @@ ConsentScreen ──[accept]──> OnboardingScreen(isFirstRun: true) ──[Co
 - **Auto-stop timer** fires at `prefs.maxRecordingMinutes` and calls
   `_stop(reason: 'auto')` — snackbar wording branches on that reason.
 - **Empty-description Stop opens a dialog** (`_LabelPromptDialog`) prompting
-  the user to add a label. Skip is allowed. Never block Stop on this — the
-  session data must always be saved first, label second.
-- **Upload-on-Stop is fire-and-forget** (`unawaited(_maybeUploadSession)`).
-  Failures surface as a SnackBar telling the user to retry from Sessions;
-  the local CSV is never touched on failure.
+  the user to add a label. Skip is allowed. The session is saved with
+  `addSession` *before* the dialog and the label applied afterwards with
+  `setSessionDescription` — an auto-stop can fire in the background, where
+  the dialog waits until the user returns.
+- **Upload queue is paused from Start until Stop's `finally`** (i.e. after
+  the label dialog), so no automatic upload runs mid-recording or sends an
+  unlabelled session. Upload-on-Stop is fire-and-forget
+  (`unawaited(_maybeUploadSession)`) through `_uploads.upload`; failures
+  show a SnackBar and the queue retries by itself.
+- **Lifecycle**: `didChangeAppLifecycleState(resumed)` kicks the queue.
 - **Profile / Preferences buttons are disabled while recording**
   (`onPressed: _isRecording ? null : ...`). Sessions is always enabled.
 - **Preferences may change `maxRecordingMinutes`** — Home calls
@@ -65,24 +75,32 @@ ConsentScreen ──[accept]──> OnboardingScreen(isFirstRun: true) ──[Co
 - **"Delete all" erases server data first** (`_deleteServerData` →
   `DELETE /v1/users/{id}`). It must run before `wipeAll()`, which forgets
   the user id and backend config. On failure the user chooses Cancel or
-  "Delete on device only".
+  "Delete on device only". Before the erase it pauses the upload queue
+  and awaits `idle()`, so no upload lands afterwards.
+- **"Keep screen on while recording"** switch saves immediately
+  (`_setKeepScreenOn`); its subtitle differs on Android (background
+  recording works) and iOS (screen off pauses recording).
+- **Turning "Upload recordings" on kicks the queue**, which sends
+  recordings made while uploads were off.
 
 ### SessionsScreen
 
-- **Not reactive to StorageService writes.** Loads `_sessions` in
-  `initState` and re-reads after any mutation via `setState`. If you add a
-  path that mutates the index elsewhere while this screen is open, plumb an
+- **Not reactive to StorageService writes** in general. Loads `_sessions`
+  in `initState`, re-reads after its own mutations, and re-reads on every
+  `UploadQueue.events` item (uploads finish in the background). If you add
+  another path that mutates the index while this screen is open, plumb an
   explicit refresh.
-- **`_uploading` is a `Set<String>` of session IDs currently uploading.**
-  The list item swaps to a spinner while its ID is in the set, and the
-  popup menu disappears until it clears. Don't share this state with
-  HomeScreen's auto-upload.
+- **Spinners come from `uploads.isUploading(id)`**, so automatic uploads
+  show too. The popup menu disappears while a session uploads.
 - **List title falls back to timestamp** when `description` is null/empty.
   The stats line always shows duration · samples · target Hz. The status
   line ends with either "Not uploaded" or `Uploaded <timestamp>`.
 - **"Re-upload" and "Upload to backend" are the same action**. The label
   just adapts to whether `isUploaded`. Re-upload is safe: the backend
   answers 200 when it already has the session.
+- **Delete runs inside `uploads.whileBlocked(id, …)`** and re-reads the
+  stored session there, because an automatic upload may have finished
+  while the confirm dialog was open.
 - **Delete of an uploaded session deletes the server copy first** (when a
   backend is configured). If that fails, nothing is deleted locally and a
   SnackBar says so. With no backend configured, the dialog warns that the

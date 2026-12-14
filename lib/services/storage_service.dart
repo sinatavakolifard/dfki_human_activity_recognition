@@ -10,14 +10,21 @@ import '../models/user_profile.dart';
 
 class AppPreferences {
   final int maxRecordingMinutes;
+  final bool keepScreenOnWhileRecording;
 
   const AppPreferences({
     this.maxRecordingMinutes = 30,
+    this.keepScreenOnWhileRecording = true,
   });
 
-  AppPreferences copyWith({int? maxRecordingMinutes}) {
+  AppPreferences copyWith({
+    int? maxRecordingMinutes,
+    bool? keepScreenOnWhileRecording,
+  }) {
     return AppPreferences(
       maxRecordingMinutes: maxRecordingMinutes ?? this.maxRecordingMinutes,
+      keepScreenOnWhileRecording:
+          keepScreenOnWhileRecording ?? this.keepScreenOnWhileRecording,
     );
   }
 }
@@ -56,6 +63,7 @@ class StorageService {
   static const _kConsentAccepted = 'consent_accepted_v2';
   static const _kUserProfile = 'user_profile_v1';
   static const _kMaxRecordingMinutes = 'max_recording_minutes';
+  static const _kKeepScreenOn = 'keep_screen_on_while_recording';
   static const _kSessionsIndex = 'sessions_index_v1';
   static const _kBackendBaseUrl = 'backend_base_url';
   static const _kBackendApiKey = 'backend_api_key';
@@ -104,10 +112,12 @@ class StorageService {
 
   AppPreferences get preferences => AppPreferences(
         maxRecordingMinutes: _prefs.getInt(_kMaxRecordingMinutes) ?? 30,
+        keepScreenOnWhileRecording: _prefs.getBool(_kKeepScreenOn) ?? true,
       );
 
   Future<void> savePreferences(AppPreferences p) async {
     await _prefs.setInt(_kMaxRecordingMinutes, p.maxRecordingMinutes);
+    await _prefs.setBool(_kKeepScreenOn, p.keepScreenOnWhileRecording);
   }
 
   BackendConfig get backendConfig => BackendConfig(
@@ -161,14 +171,25 @@ class StorageService {
     await _prefs.setStringList(_kSessionsIndex, current);
   }
 
-  Future<void> markSessionUploaded(String sessionId, DateTime when) async {
+  Future<void> markSessionUploaded(String sessionId, DateTime when) =>
+      _updateSession(sessionId, (s) => s.copyWith(uploadedAt: when));
+
+  /// Sets the label of a saved session. [description] must already be
+  /// trimmed and non-empty.
+  Future<void> setSessionDescription(String sessionId, String description) =>
+      _updateSession(sessionId, (s) => s.copyWith(description: description));
+
+  Future<void> _updateSession(
+    String sessionId,
+    SessionMetadata Function(SessionMetadata) change,
+  ) async {
     final current = _prefs.getStringList(_kSessionsIndex) ?? <String>[];
     final updated = <String>[];
     for (final entry in current) {
       try {
         final s = SessionMetadata.decode(entry);
         if (s.sessionId == sessionId) {
-          updated.add(s.copyWith(uploadedAt: when).encode());
+          updated.add(change(s).encode());
         } else {
           updated.add(entry);
         }

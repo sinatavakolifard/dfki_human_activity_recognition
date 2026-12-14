@@ -11,9 +11,11 @@ FastAPI service.
 - Material 3 theme (`lib/theme.dart`)
 - Package id: `de.dfki.har_app`
 - Key deps (see `pubspec.yaml`): `sensors_plus`, `shared_preferences`,
-  `path_provider`, `uuid`, `intl`, `share_plus`, `http`, `crypto`
+  `path_provider`, `uuid`, `intl`, `share_plus`, `http`, `crypto`,
+  `wakelock_plus`
 - No state-management library. Screens hold their own `State`; the
-  `StorageService` instance is passed down via constructors.
+  `StorageService` instance is passed down via constructors, and
+  HomeScreen's `UploadQueue` to Sessions / Preferences.
 
 ## Directory map
 
@@ -22,10 +24,11 @@ lib/
   main.dart      # bootstraps StorageService, routes first-launch
   theme.dart     # Material 3 theme factory
   models/        # plain data classes — see lib/models/CLAUDE.md
-  services/      # StorageService, SensorService, HarApi — see lib/services/CLAUDE.md
+  services/      # StorageService, SensorService, HarApi, UploadQueue,
+                 # RecordingKeepAlive — see lib/services/CLAUDE.md
   screens/       # 5 screens, see lib/screens/CLAUDE.md
-test/            # theme smoke test + HarApi tests (MockClient)
-android/         # AndroidManifest with sensor uses-feature + INTERNET
+test/            # theme smoke test, HarApi + UploadQueue tests (MockClient)
+android/         # AndroidManifest, MainActivity channel + RecordingService
 ios/             # Info.plist with NSMotionUsageDescription
 pubspec.yaml
 analysis_options.yaml  # flutter_lints defaults, excludes build/ + platform dirs
@@ -44,7 +47,7 @@ analysis_options.yaml  # flutter_lints defaults, excludes build/ + platform dirs
   (v1 → v2 happened when backend uploads shipped). Returning users with a
   profile go from consent straight to Home.
 - **34 Hz is the target sample rate.** Wired at
-  `HomeScreen._targetHz = 34` (`home_screen.dart:28`) and
+  `HomeScreen._targetHz = 34` (`home_screen.dart:27`) and
   `SensorService(targetHz: 34)`. The `SensorSample.csvHeader` order and the
   backend's expected columns match this — don't reorder without touching
   every consumer.
@@ -55,14 +58,19 @@ analysis_options.yaml  # flutter_lints defaults, excludes build/ + platform dirs
 - **Local-first, opt-in upload.** Recordings live on-device. Backend URL +
   API key + upload toggle are all user-set in `PreferencesScreen`; the
   toggle refuses to turn on unless both fields are filled
-  (`preferences_screen.dart:57-70`).
+  (`PreferencesScreen._toggleUploadOptIn`).
 - **Deletes hit the server first, then the device.** Per-session delete and
   "Delete all" call the backend before touching local data, so a failed
   server delete leaves the local record (which knows what was uploaded) for
   a retry. "Delete all" lets the user fall back to a device-only wipe.
 - **Upload never destroys the local CSV.** A failed upload just leaves
-  `uploadedAt = null` in the session index so the user can retry from
-  `SessionsScreen`. If you add auto-cleanup, gate it on `isUploaded`.
+  `uploadedAt = null` in the session index; `UploadQueue` retries it and
+  the user can retry from `SessionsScreen`. If you add auto-cleanup, gate
+  it on `isUploaded`.
+- **Every upload goes through `UploadQueue`.** Don't call
+  `HarApi.uploadSession` from a screen: the queue dedups concurrent sends,
+  drives the spinners, and blocks uploads during deletes
+  (`whileBlocked`) so nothing lands on the server after it was erased.
 - **User-supplied text (description) is always trimmed before persisting.**
   Empty strings become `null`, not `""`, in `SessionMetadata`.
 
@@ -101,6 +109,16 @@ the deployed backend must be behind TLS (Caddy in the backend repo).
   `INTERNET` permission + `uses-feature` for accelerometer, gyroscope, and
   compass, all marked `required="true"`. No runtime permissions needed for
   IMU at 34 Hz.
+- **Android background recording**: `RecordingService.kt` (foreground
+  service, type `health`, `stopWithTask`) + `MainActivity.kt`
+  (`de.dfki.har_app/recording_service` method channel: `start` / `stop`;
+  asks for `POST_NOTIFICATIONS` on 13+). The service does no sensor work:
+  it keeps the process foreground and holds a partial wake lock so the
+  Dart sampling timer and `sensors_plus` listeners keep running. The
+  `health` type needs `HIGH_SAMPLING_RATE_SENSORS` on Android 14+ — don't
+  drop that permission or `startForeground` throws. If the user swipes the
+  app away mid-recording, the engine dies with the activity: the CSV up to
+  the last flush stays on disk but the session is not in the index.
 - **iOS** (`ios/Runner/Info.plist`): `NSMotionUsageDescription` explains
   motion sensor usage. No other privacy-sensitive keys.
 - **Android release signing is still debug keys** —
@@ -112,13 +130,10 @@ the deployed backend must be behind TLS (Caddy in the backend repo).
 Do not "fix" these without checking that the intended dependency has been
 added:
 
-- **No wakelock.** Screen sleep pauses recording. The old
-  `keepScreenOnWhileRecording` preference was removed because it was wired
-  to a no-op; reintroduce it *together with* `wakelock_plus`.
-- **No background recording on Android.** Backgrounding or lock pauses the
-  sensor streams. Would need a foreground service.
-- **No background upload retry.** One attempt at Stop time
-  (`_maybeUploadSession`); manual retry via the Sessions screen menu.
+- **No background recording on iOS.** Lock or backgrounding pauses the
+  streams there; the keep-screen-on preference is the mitigation.
+- **Upload retries only while the app process lives.** No WorkManager /
+  BGTaskScheduler job; pending uploads go out on next launch or resume.
 - **App icons / splash / privacy-policy URL / localization / release
   signing** — all still defaults.
 
@@ -128,7 +143,7 @@ added:
 flutter pub get
 flutter run                 # device or emulator
 flutter analyze             # currently clean
-flutter test                # 7 passing
+flutter test                # 15 passing
 flutter build apk --release # Android
 flutter build ipa --release # iOS (needs macOS + Xcode)
 ```
