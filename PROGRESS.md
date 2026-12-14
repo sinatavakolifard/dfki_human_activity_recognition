@@ -7,7 +7,8 @@ architecture / conventions live in the `CLAUDE.md` files instead.
 ## Current status
 
 - `flutter analyze`: clean
-- `flutter test`: 15 passing (theme smoke test, HarApi, UploadQueue)
+- `flutter test`: 20 passing (theme smoke test, HarApi, UploadQueue,
+  FixedRateTicker)
 - `flutter build apk --debug`: builds
 - Last session end: 2026-12-10
 
@@ -61,3 +62,20 @@ architecture / conventions live in the `CLAUDE.md` files instead.
 - Stop now saves the session before the label dialog (auto-stop in the
   background used to leave it unsaved until the user came back).
 - Tests: `test/upload_queue_test.dart` (8 tests).
+
+## 2026-12-14
+
+- Device test on a Pixel 6a (Android 16), profile build: screen-off and
+  screen-on recordings both run at a steady rate with no pauses > 100 ms.
+  The ~7% sample loss seen with the screen on was a debug-build effect
+  (debug JIT frames delaying the sampling timer); not an issue in
+  profile/release.
+- Uploads failing on that phone were caused by no internet plus a clock
+  10 months behind (TLS cert "not yet valid"); the retry queue sent them
+  once it was online.
+- Sample rate fix: recordings ran at 34.5 Hz, not 34, because
+  `Timer.periodic` truncates 29.41 ms to 29 ms. Replaced with
+  `FixedRateTicker` (absolute grid on a Stopwatch, waits rounded up to
+  whole ms). Tests in `test/fixed_rate_ticker_test.dart` (5 tests).
+  Recordings made before this fix have ~1.4% more samples per second than
+  `target_hz` says; their per-row timestamps are correct.

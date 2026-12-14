@@ -143,7 +143,7 @@ added:
 flutter pub get
 flutter run                 # device or emulator
 flutter analyze             # currently clean
-flutter test                # 15 passing
+flutter test                # 20 passing
 flutter build apk --release # Android
 flutter build ipa --release # iOS (needs macOS + Xcode)
 ```

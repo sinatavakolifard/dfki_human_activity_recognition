@@ -69,7 +69,12 @@ rows at exactly the target frequency we:
    (`sensor_service.dart:46-48`) so a fresh value is usually available.
 2. Cache the most recent `(x, y, z)` from each stream into `_ax/_ay/...`
    fields with `_haveAccel/_haveGyro/_haveMag` flags.
-3. Emit one `SensorSample` on a periodic timer at `1_000_000 / targetHz` µs.
+3. Emit one `SensorSample` per tick of `FixedRateTicker`: tick `n` is due
+   `n / targetHz` s after start on a `Stopwatch`, each wait rounded *up* to
+   whole ms. **Don't go back to `Timer.periodic`**: the VM truncates its
+   period to whole ms (29.41 → 29 ms), which recorded at 34.5 Hz. A stall
+   past a grid point skips those ticks rather than bursting
+   (`test/fixed_rate_ticker_test.dart`).
 4. Skip emission until all three flags are true — the first tick with a
    full row wins.
 

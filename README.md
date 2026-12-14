@@ -52,9 +52,11 @@ device by default; users can opt in to uploading them to the sibling
 - **Capture**: `SensorService` in `lib/services/sensor_service.dart`
   subscribes to `accelerometer`, `gyroscope`, and `magnetometer` streams via
   `sensors_plus` with a sampling period slightly faster than the target rate.
-  A periodic `Timer` fires every `1_000_000 / targetHz` µs (≈ 29.4 ms at
-  34 Hz) and emits a `SensorSample` carrying the most recent value from each
-  stream. This gives aligned rows at exactly the target frequency, which the
+  A fixed-rate ticker (`FixedRateTicker`) fires on an exact grid of
+  `1 / targetHz` s (≈ 29.4 ms at 34 Hz), measured from the start of the
+  recording, and emits a `SensorSample` carrying the most recent value from
+  each stream. (A plain `Timer.periodic` would round the period to 29 ms
+  and record at 34.5 Hz.) This gives aligned rows at exactly the target frequency, which the
   raw OS streams do not guarantee.
 - **Target frequency**: 34 Hz (configurable at the service level; the UI
   currently hard-codes 34).

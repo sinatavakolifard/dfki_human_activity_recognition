@@ -10,7 +10,7 @@ import '../models/sensor_sample.dart';
 ///
 /// The OS-reported rate per sensor is only a hint, and each sensor may tick
 /// at slightly different times. We keep the most recent reading from each
-/// stream and emit a row on a fixed periodic timer (default 34 Hz).
+/// stream and emit a row on a fixed-rate [FixedRateTicker] (default 34 Hz).
 class SensorService {
   SensorService({this.targetHz = 34});
 
@@ -19,7 +19,7 @@ class SensorService {
   StreamSubscription<AccelerometerEvent>? _accelSub;
   StreamSubscription<GyroscopeEvent>? _gyroSub;
   StreamSubscription<MagnetometerEvent>? _magSub;
-  Timer? _sampleTimer;
+  FixedRateTicker? _ticker;
 
   double _ax = 0, _ay = 0, _az = 0;
   double _gx = 0, _gy = 0, _gz = 0;
@@ -33,7 +33,7 @@ class SensorService {
 
   Stream<SensorSample> get samples => _controller.stream;
 
-  bool get isRunning => _sampleTimer?.isActive ?? false;
+  bool get isRunning => _ticker?.isRunning ?? false;
 
   Duration get _samplingPeriod =>
       Duration(microseconds: (1000000 / targetHz).round());
@@ -78,7 +78,7 @@ class SensorService {
       cancelOnError: false,
     );
 
-    _sampleTimer = Timer.periodic(_samplingPeriod, (_) {
+    _ticker = FixedRateTicker(hz: targetHz, onTick: () {
       if (!_haveAccel || !_haveGyro || !_haveMag) {
         return; // wait until all three streams have produced a first value
       }
@@ -95,12 +95,13 @@ class SensorService {
         magZ: _mz,
       );
       _controller.add(sample);
-    });
+    })
+      ..start();
   }
 
   Future<void> stop() async {
-    _sampleTimer?.cancel();
-    _sampleTimer = null;
+    _ticker?.stop();
+    _ticker = null;
     await _accelSub?.cancel();
     await _gyroSub?.cancel();
     await _magSub?.cancel();
@@ -113,6 +114,81 @@ class SensorService {
   Future<void> dispose() async {
     await stop();
     await _controller.close();
+  }
+}
+
+/// Calls [onTick] at exactly [hz] ticks per second on average.
+///
+/// `Timer.periodic` can't do this: the Dart VM schedules timers in whole
+/// milliseconds, so a 29.41 ms period (34 Hz) runs every 29 ms and yields
+/// 34.5 Hz. Instead, tick `n` is due at `n / hz` seconds after [start] on a
+/// monotonic clock, and each wait is rounded *up* to the next millisecond.
+/// The rounding never accumulates: a tick fires at most ~1 ms after its
+/// grid point (plus scheduling jitter), and the next one is aimed at the
+/// grid again.
+///
+/// If the isolate stalls past one or more grid points, those ticks are
+/// skipped rather than fired in a burst: a burst would repeat the same
+/// cached sensor values with near-identical timestamps.
+class FixedRateTicker {
+  FixedRateTicker({
+    required this.hz,
+    required this.onTick,
+    Duration Function()? elapsed,
+  }) : _elapsedOverride = elapsed;
+
+  final int hz;
+  final void Function() onTick;
+
+  /// Time since [start]. Injectable so tests can use a fake clock.
+  final Duration Function()? _elapsedOverride;
+  final Stopwatch _stopwatch = Stopwatch();
+
+  Timer? _timer;
+  int _tick = 0;
+  bool _running = false;
+
+  bool get isRunning => _running;
+
+  double get _periodUs => Duration.microsecondsPerSecond / hz;
+
+  Duration get _elapsed => _elapsedOverride?.call() ?? _stopwatch.elapsed;
+
+  void start() {
+    if (_running) return;
+    _running = true;
+    _tick = 0;
+    _stopwatch
+      ..reset()
+      ..start();
+    _scheduleNext();
+  }
+
+  void stop() {
+    _running = false;
+    _timer?.cancel();
+    _timer = null;
+    _stopwatch.stop();
+  }
+
+  void _scheduleNext() {
+    final nowUs = _elapsed.inMicroseconds;
+    _tick++;
+    var dueUs = (_tick * _periodUs).round();
+    if (dueUs <= nowUs) {
+      // Fell behind by at least a whole period: skip to the next grid
+      // point still in the future.
+      _tick = (nowUs / _periodUs).floor() + 1;
+      dueUs = (_tick * _periodUs).round();
+    }
+    final waitMs = ((dueUs - nowUs) / 1000).ceil();
+    _timer = Timer(Duration(milliseconds: waitMs), _fire);
+  }
+
+  void _fire() {
+    if (!_running) return;
+    onTick();
+    if (_running) _scheduleNext(); // onTick may have called stop()
   }
 }
 
