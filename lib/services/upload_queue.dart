@@ -46,7 +46,11 @@ class UploadQueue {
     this.minBackoff = const Duration(minutes: 1),
     this.maxBackoff = const Duration(minutes: 30),
   })  : _apiFactory = apiFactory ??
-            ((c) => HarApi(baseUrl: c.baseUrl, apiKey: c.apiKey)),
+            ((c) => HarApi(
+                  baseUrl: c.baseUrl,
+                  apiKey: c.apiKey,
+                  deviceSecret: c.deviceSecret,
+                )),
         _fileFor = fileFor ??
             ((s) async => File(await storage.sessionFileFullPath(s.relativePath)));
 
@@ -196,10 +200,16 @@ class UploadQueue {
   }
 
   // 4xx answers that a retry cannot fix: the server will reject the same
-  // bytes again. Auth errors (401/403) and throttling (408/429) are not here:
-  // they clear once the key is fixed or the server recovers.
+  // bytes again. 403 means this install's device secret does not own the
+  // user id, which no retry changes. 401 (shared key rotated away) and
+  // throttling (408/429) are not here: they clear once the key is fixed or
+  // the server recovers.
   static bool _isPermanent(int status) =>
-      status == 400 || status == 409 || status == 413 || status == 422;
+      status == 400 ||
+      status == 403 ||
+      status == 409 ||
+      status == 413 ||
+      status == 422;
 
   Future<void> _uploadOnce(SessionMetadata session) async {
     final backend = storage.backendConfig;

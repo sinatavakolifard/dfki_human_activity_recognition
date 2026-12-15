@@ -56,4 +56,26 @@ void main() {
       isNull,
     );
   });
+
+  test('each install gets one stable device secret; Delete all renews it',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    const endpoint = BackendEndpoint(baseUrl: 'https://h', apiKey: 'k');
+    final storage = await StorageService.create(endpoint: endpoint);
+    final secret = storage.deviceSecret;
+    // 32 random bytes, base64url without padding.
+    expect(secret, matches(RegExp(r'^[A-Za-z0-9_-]{43}$')));
+    expect(storage.backendConfig.deviceSecret, secret);
+
+    // Survives a restart.
+    final again = await StorageService.create(endpoint: endpoint);
+    expect(again.deviceSecret, secret);
+
+    // "Delete all" wipes it; the next profile comes with a new one.
+    await again.wipeAll();
+    expect(again.deviceSecret, isEmpty);
+    await again.ensureUserProfile();
+    expect(again.deviceSecret, matches(RegExp(r'^[A-Za-z0-9_-]{43}$')));
+    expect(again.deviceSecret, isNot(secret));
+  });
 }

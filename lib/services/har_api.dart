@@ -18,19 +18,34 @@ class HarApiException implements Exception {
 }
 
 class HarApi {
-  HarApi({required String baseUrl, required this.apiKey, http.Client? client})
-      : baseUrl = Uri.parse(baseUrl),
+  HarApi({
+    required String baseUrl,
+    required this.apiKey,
+    required this.deviceSecret,
+    http.Client? client,
+  })  : baseUrl = Uri.parse(baseUrl),
         _client = client ?? http.Client();
 
   final Uri baseUrl;
+
+  /// Shared app key: proves "some copy of this app".
   final String apiKey;
+
+  /// This install's secret: proves "the install that owns this user's
+  /// data". The server refuses reads and deletes without it.
+  final String deviceSecret;
   final http.Client _client;
+
+  Map<String, String> get _authHeaders => {
+        'X-API-Key': apiKey,
+        'X-Device-Secret': deviceSecret,
+      };
 
   static const Duration _defaultTimeout = Duration(seconds: 30);
 
   Map<String, String> get _jsonHeaders => {
         'Content-Type': 'application/json',
-        'X-API-Key': apiKey,
+        ..._authHeaders,
       };
 
   Future<bool> health() async {
@@ -85,7 +100,7 @@ class HarApi {
     final sha = sha256.convert(csvBytes).toString();
 
     final req = http.MultipartRequest('POST', baseUrl.resolve('/v1/sessions'))
-      ..headers['X-API-Key'] = apiKey
+      ..headers.addAll(_authHeaders)
       ..fields['metadata'] = jsonEncode({
         'id': sessionId,
         'user_id': userId,
@@ -125,7 +140,7 @@ class HarApi {
     final r = await _client
         .delete(
           baseUrl.resolve('/v1/sessions/$sessionId'),
-          headers: {'X-API-Key': apiKey},
+          headers: _authHeaders,
         )
         .timeout(_defaultTimeout);
     if (r.statusCode >= 300 && r.statusCode != 404) {
@@ -139,7 +154,7 @@ class HarApi {
     final r = await _client
         .delete(
           baseUrl.resolve('/v1/users/$userId'),
-          headers: {'X-API-Key': apiKey},
+          headers: _authHeaders,
         )
         .timeout(_defaultTimeout);
     if (r.statusCode >= 300 && r.statusCode != 404) {

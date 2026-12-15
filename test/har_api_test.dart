@@ -19,6 +19,7 @@ void main() {
   HarApi apiReturning(int status, {List<http.BaseRequest>? seen}) => HarApi(
         baseUrl: 'http://test',
         apiKey: 'k',
+        deviceSecret: 'device-secret',
         client: MockClient((req) async {
           seen?.add(req);
           return http.Response('{}', status);
@@ -41,6 +42,7 @@ void main() {
       await upload(apiReturning(201, seen: seen));
       expect(seen.single.url.path, '/v1/sessions');
       expect(seen.single.headers['X-API-Key'], 'k');
+      expect(seen.single.headers['X-Device-Secret'], 'device-secret');
     });
 
     test('succeeds on 200 (server already has this session)', () async {
@@ -62,6 +64,7 @@ void main() {
       await apiReturning(204, seen: seen).deleteUser('u1');
       expect(seen.single.method, 'DELETE');
       expect(seen.single.url.path, '/v1/users/u1');
+      expect(seen.single.headers['X-Device-Secret'], 'device-secret');
     });
 
     test('treats 404 as already deleted', () async {
@@ -74,5 +77,19 @@ void main() {
         throwsA(isA<HarApiException>()),
       );
     });
+  });
+
+  test('every user-scoped request carries both keys', () async {
+    final seen = <http.BaseRequest>[];
+    final api = apiReturning(204, seen: seen);
+    await api.upsertUser(userId: 'u1', ageYears: 30);
+    await api.deleteSession('s1');
+    await api.deleteUser('u1');
+    expect(seen, hasLength(3));
+    for (final req in seen) {
+      expect(req.headers['X-API-Key'], 'k', reason: req.url.path);
+      expect(req.headers['X-Device-Secret'], 'device-secret',
+          reason: req.url.path);
+    }
   });
 }

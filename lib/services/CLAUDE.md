@@ -27,6 +27,7 @@ every screen via constructor. Do not build a second instance.
 | `keep_screen_on_while_recording` | bool | Wakelock during recording; default `true` |
 | `sessions_index_v1` | StringList | Encoded `SessionMetadata` entries |
 | `backend_upload_opt_in` | bool | Master switch for auto-upload on Stop |
+| `device_secret_v1` | String | This install's secret (32 random bytes, base64url). Sent as `X-Device-Secret`; the server only serves/deletes a user's data with it. Created in `create()` / `ensureUserProfile()`, wiped by `wipeAll()`. Never log or display it |
 
 `backend_base_url` / `backend_api_key` were user-typed in older builds;
 `StorageService.create` deletes them. The URL and key now come from

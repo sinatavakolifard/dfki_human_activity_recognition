@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -64,10 +65,14 @@ class BackendConfig {
   final String apiKey;
   final bool uploadOptIn;
 
+  /// This install's own secret (see `StorageService.deviceSecret`).
+  final String deviceSecret;
+
   const BackendConfig({
     this.baseUrl = '',
     this.apiKey = '',
     this.uploadOptIn = false,
+    this.deviceSecret = '',
   });
 
   bool get isConfigured => baseUrl.isNotEmpty && apiKey.isNotEmpty;
@@ -84,6 +89,7 @@ class StorageService {
   static const _kKeepScreenOn = 'keep_screen_on_while_recording';
   static const _kSessionsIndex = 'sessions_index_v1';
   static const _kBackendUploadOptIn = 'backend_upload_opt_in';
+  static const _kDeviceSecret = 'device_secret_v1';
 
   static const List<int> recordingDurationChoicesMinutes = [5, 15, 30, 60, 120];
 
@@ -102,7 +108,27 @@ class StorageService {
     for (final key in _legacyBackendKeys) {
       if (prefs.containsKey(key)) await prefs.remove(key);
     }
-    return StorageService._(prefs, endpoint);
+    final storage = StorageService._(prefs, endpoint);
+    await storage._ensureDeviceSecret();
+    return storage;
+  }
+
+  /// Random secret that proves to the server that a request comes from
+  /// this install. The shared API key ships in every copy of the app, so
+  /// on its own it can only upload; reading or deleting this user's data
+  /// also needs this secret (backend `app/device_auth.py`). Never shown,
+  /// never logged. A new one comes with every new user id (after "Delete
+  /// all", `wipeAll` clears it and `ensureUserProfile` makes a new one).
+  String get deviceSecret => _prefs.getString(_kDeviceSecret) ?? '';
+
+  Future<void> _ensureDeviceSecret() async {
+    if (deviceSecret.isNotEmpty) return;
+    final random = Random.secure();
+    final bytes = List<int>.generate(32, (_) => random.nextInt(256));
+    await _prefs.setString(
+      _kDeviceSecret,
+      base64Url.encode(bytes).replaceAll('=', ''),
+    );
   }
 
   bool get consentAccepted => _prefs.getBool(_kConsentAccepted) ?? false;
@@ -121,6 +147,7 @@ class StorageService {
   }
 
   Future<UserProfile> ensureUserProfile() async {
+    await _ensureDeviceSecret();
     final existing = userProfile;
     if (existing != null) return existing;
     final profile = UserProfile(
@@ -149,6 +176,7 @@ class StorageService {
         baseUrl: endpoint.baseUrl,
         apiKey: endpoint.apiKey,
         uploadOptIn: _prefs.getBool(_kBackendUploadOptIn) ?? false,
+        deviceSecret: deviceSecret,
       );
 
   Future<void> setUploadOptIn(bool value) =>

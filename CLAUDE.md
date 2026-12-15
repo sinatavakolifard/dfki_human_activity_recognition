@@ -88,7 +88,11 @@ analysis_options.yaml  # flutter_lints defaults, excludes build/ + platform dirs
 ## Backend integration
 
 Talks to `../dfki_har_backend`. `lib/services/har_api.dart` is the only
-client. Contract summary:
+client. Every request sends `X-API-Key` (shared, compiled in) **and**
+`X-Device-Secret` (`StorageService.deviceSecret`, per install). The
+shared key alone can't read or delete anyone's data, so losing the secret
+(e.g. clearing app storage) means the app can no longer delete what it
+uploaded. 403 = this secret doesn't own the user id. Contract summary:
 
 - `PUT /v1/users/{userId}` — profile upsert (age, height_cm, weight_kg,
   gender). Called before every session upload — idempotent.
@@ -168,7 +172,7 @@ added:
 flutter pub get
 flutter run --dart-define-from-file=config/backend.json  # without it: no uploads
 flutter analyze             # currently clean
-flutter test                # 23 passing
+flutter test                # 26 passing
 flutter build appbundle --release --dart-define-from-file=config/backend.json
 flutter build ipa --release --dart-define-from-file=config/backend.json  # macOS + Xcode
 ```

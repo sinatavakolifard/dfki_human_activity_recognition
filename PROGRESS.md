@@ -7,7 +7,7 @@ architecture / conventions live in the `CLAUDE.md` files instead.
 ## Current status
 
 - `flutter analyze`: clean
-- `flutter test`: 23 passing (theme smoke test, HarApi, UploadQueue,
+- `flutter test`: 26 passing (theme smoke test, HarApi, UploadQueue,
   FixedRateTicker, StorageService backend endpoint)
 - `flutter build apk --debug`: builds
 - Last session end: 2026-12-15
@@ -122,3 +122,8 @@ architecture / conventions live in the `CLAUDE.md` files instead.
   platforms (was `de.dfki.har_app` / `de.dfki.harApp`; iOS forbids `_`).
   Kotlin package and method channel renamed to match. Installs of the old
   id are a separate app on the phone.
+- Per-install device secret (`device_secret_v1`, 32 random bytes) sent as
+  `X-Device-Secret` on every backend call. The backend now requires it for
+  everything that touches a user's data, so the API key compiled into the
+  app can't read or delete other participants' recordings. 403 is treated
+  as permanent by the upload queue. Needs the matching backend deploy.

@@ -76,7 +76,11 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
     final profile = widget.storage.userProfile;
     if (!backend.isConfigured || profile == null) return true;
 
-    final api = HarApi(baseUrl: backend.baseUrl, apiKey: backend.apiKey);
+    final api = HarApi(
+      baseUrl: backend.baseUrl,
+      apiKey: backend.apiKey,
+      deviceSecret: backend.deviceSecret,
+    );
     Object? error;
     try {
       await api.deleteUser(profile.userId);

@@ -114,7 +114,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
       // Server first: if it fails, keep the local entry (which remembers the
       // session was uploaded) so the user can retry.
       if (stored.isUploaded && backend.isConfigured) {
-        final api = HarApi(baseUrl: backend.baseUrl, apiKey: backend.apiKey);
+        final api = HarApi(
+          baseUrl: backend.baseUrl,
+          apiKey: backend.apiKey,
+          deviceSecret: backend.deviceSecret,
+        );
         try {
           await api.deleteSession(s.sessionId);
         } catch (e) {

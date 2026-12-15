@@ -44,6 +44,7 @@ void main() {
       apiFactory: (c) => HarApi(
         baseUrl: c.baseUrl,
         apiKey: c.apiKey,
+        deviceSecret: c.deviceSecret,
         client: MockClient((req) async {
           seen.add('${req.method} ${req.url.path}');
           if (req.method == 'POST') {
@@ -151,21 +152,26 @@ void main() {
     expect(second, greaterThan(first));
   });
 
-  test('a rejected session is skipped and does not block the rest', () async {
-    final q = makeQueue(minBackoff: const Duration(milliseconds: 20));
-    await addSession('bad', minutesAgo: 2);
-    await addSession('good', minutesAgo: 1);
-    uploadStatus['bad'] = 409;
+  for (final status in [409, 403]) {
+    test(
+      'a rejected session ($status) is skipped and does not block the rest',
+      () async {
+        final q = makeQueue(minBackoff: const Duration(milliseconds: 20));
+        await addSession('bad', minutesAgo: 2);
+        await addSession('good', minutesAgo: 1);
+        uploadStatus['bad'] = status;
 
-    q.kick();
-    await settle(q);
+        q.kick();
+        await settle(q);
 
-    expect(isUploaded('good'), isTrue);
-    expect(isUploaded('bad'), isFalse);
-    expect(q.hasScheduledRetry, isFalse);
-    expect(q.pending(), isEmpty);
-    q.dispose();
-  });
+        expect(isUploaded('good'), isTrue);
+        expect(isUploaded('bad'), isFalse);
+        expect(q.hasScheduledRetry, isFalse);
+        expect(q.pending(), isEmpty);
+        q.dispose();
+      },
+    );
+  }
 
   test('concurrent uploads of one session send it once', () async {
     final q = makeQueue();
@@ -206,27 +212,26 @@ void main() {
     q.dispose();
   });
 
-  test('whileBlocked waits for a running upload and refuses new ones',
-      () async {
-    final q = makeQueue();
-    final s = await addSession('a');
-    gate = Completer<void>();
-    final running = q.upload(s);
+  test(
+    'whileBlocked waits for a running upload and refuses new ones',
+    () async {
+      final q = makeQueue();
+      final s = await addSession('a');
+      gate = Completer<void>();
+      final running = q.upload(s);
 
-    var uploadedWhenActionRan = false;
-    final delete = q.whileBlocked('a', () async {
-      uploadedWhenActionRan = isUploaded('a');
-      await expectLater(
-        q.upload(s),
-        throwsA(isA<UploadBlockedException>()),
-      );
-      expect(q.pending(), isEmpty);
-    });
-    gate!.complete();
-    await Future.wait([running, delete]);
+      var uploadedWhenActionRan = false;
+      final delete = q.whileBlocked('a', () async {
+        uploadedWhenActionRan = isUploaded('a');
+        await expectLater(q.upload(s), throwsA(isA<UploadBlockedException>()));
+        expect(q.pending(), isEmpty);
+      });
+      gate!.complete();
+      await Future.wait([running, delete]);
 
-    expect(uploadedWhenActionRan, isTrue);
-    expect(posts(), 1);
-    q.dispose();
-  });
+      expect(uploadedWhenActionRan, isTrue);
+      expect(posts(), 1);
+      q.dispose();
+    },
+  );
 }
