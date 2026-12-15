@@ -7,10 +7,10 @@ architecture / conventions live in the `CLAUDE.md` files instead.
 ## Current status
 
 - `flutter analyze`: clean
-- `flutter test`: 20 passing (theme smoke test, HarApi, UploadQueue,
-  FixedRateTicker)
+- `flutter test`: 22 passing (theme smoke test, HarApi, UploadQueue,
+  FixedRateTicker, StorageService backend endpoint)
 - `flutter build apk --debug`: builds
-- Last session end: 2026-12-10
+- Last session end: 2026-12-15
 
 ## Next steps (not done yet)
 
@@ -79,3 +79,18 @@ architecture / conventions live in the `CLAUDE.md` files instead.
   whole ms). Tests in `test/fixed_rate_ticker_test.dart` (5 tests).
   Recordings made before this fix have ~1.4% more samples per second than
   `target_hz` says; their per-row timestamps are correct.
+
+## 2026-12-15
+
+- Backend URL and API key are no longer typed in by the user. They are
+  compiled in with `--dart-define-from-file=config/backend.json`
+  (`HAR_BACKEND_URL`, `HAR_API_KEY`; template `config/backend.example.json`,
+  real file gitignored). Preferences keeps only the "Upload recordings"
+  switch; the URL/key fields and "Test connection" are gone. Builds without
+  the file hide all upload controls. On first launch the new version
+  deletes the old user-typed `backend_base_url` / `backend_api_key` prefs;
+  the upload opt-in is kept.
+- The API key now ships in the app binary and can be extracted. Fine as an
+  abuse filter for a research app; per-install credentials would need a
+  backend change.
+- Tests: `test/storage_service_test.dart` (2 tests).

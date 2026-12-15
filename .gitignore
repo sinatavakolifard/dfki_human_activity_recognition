@@ -43,3 +43,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Backend URL + API key for builds (copy config/backend.example.json)
+/config/backend.json

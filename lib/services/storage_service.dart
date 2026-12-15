@@ -29,6 +29,26 @@ class AppPreferences {
   }
 }
 
+/// Where uploads go. Set at build time, never by the user:
+///
+///     flutter run --dart-define-from-file=config/backend.json
+///
+/// (see config/backend.example.json). A build without it records normally
+/// but has no upload option.
+class BackendEndpoint {
+  final String baseUrl;
+  final String apiKey;
+
+  const BackendEndpoint({required this.baseUrl, required this.apiKey});
+
+  static const fromBuild = BackendEndpoint(
+    baseUrl: String.fromEnvironment('HAR_BACKEND_URL'),
+    apiKey: String.fromEnvironment('HAR_API_KEY'),
+  );
+
+  bool get isConfigured => baseUrl.isNotEmpty && apiKey.isNotEmpty;
+}
+
 class BackendConfig {
   final String baseUrl;
   final String apiKey;
@@ -43,18 +63,6 @@ class BackendConfig {
   bool get isConfigured => baseUrl.isNotEmpty && apiKey.isNotEmpty;
 
   bool get isReadyForUpload => isConfigured && uploadOptIn;
-
-  BackendConfig copyWith({
-    String? baseUrl,
-    String? apiKey,
-    bool? uploadOptIn,
-  }) {
-    return BackendConfig(
-      baseUrl: baseUrl ?? this.baseUrl,
-      apiKey: apiKey ?? this.apiKey,
-      uploadOptIn: uploadOptIn ?? this.uploadOptIn,
-    );
-  }
 }
 
 class StorageService {
@@ -65,19 +73,26 @@ class StorageService {
   static const _kMaxRecordingMinutes = 'max_recording_minutes';
   static const _kKeepScreenOn = 'keep_screen_on_while_recording';
   static const _kSessionsIndex = 'sessions_index_v1';
-  static const _kBackendBaseUrl = 'backend_base_url';
-  static const _kBackendApiKey = 'backend_api_key';
   static const _kBackendUploadOptIn = 'backend_upload_opt_in';
 
   static const List<int> recordingDurationChoicesMinutes = [5, 15, 30, 60, 120];
 
+  // Older versions kept a user-typed backend URL and API key here.
+  static const _legacyBackendKeys = ['backend_base_url', 'backend_api_key'];
+
   final SharedPreferences _prefs;
+  final BackendEndpoint endpoint;
 
-  StorageService._(this._prefs);
+  StorageService._(this._prefs, this.endpoint);
 
-  static Future<StorageService> create() async {
+  static Future<StorageService> create({
+    BackendEndpoint endpoint = BackendEndpoint.fromBuild,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
-    return StorageService._(prefs);
+    for (final key in _legacyBackendKeys) {
+      if (prefs.containsKey(key)) await prefs.remove(key);
+    }
+    return StorageService._(prefs, endpoint);
   }
 
   bool get consentAccepted => _prefs.getBool(_kConsentAccepted) ?? false;
@@ -121,16 +136,13 @@ class StorageService {
   }
 
   BackendConfig get backendConfig => BackendConfig(
-        baseUrl: _prefs.getString(_kBackendBaseUrl) ?? '',
-        apiKey: _prefs.getString(_kBackendApiKey) ?? '',
+        baseUrl: endpoint.baseUrl,
+        apiKey: endpoint.apiKey,
         uploadOptIn: _prefs.getBool(_kBackendUploadOptIn) ?? false,
       );
 
-  Future<void> saveBackendConfig(BackendConfig config) async {
-    await _prefs.setString(_kBackendBaseUrl, config.baseUrl);
-    await _prefs.setString(_kBackendApiKey, config.apiKey);
-    await _prefs.setBool(_kBackendUploadOptIn, config.uploadOptIn);
-  }
+  Future<void> setUploadOptIn(bool value) =>
+      _prefs.setBool(_kBackendUploadOptIn, value);
 
   Future<Directory> _sessionsDir() async {
     final root = await getApplicationDocumentsDirectory();

@@ -24,13 +24,11 @@ void main() {
   setUp(() async {
     tmp = await Directory.systemTemp.createTemp('upload_queue_test');
     SharedPreferences.setMockInitialValues({});
-    storage = await StorageService.create();
+    storage = await StorageService.create(
+      endpoint: const BackendEndpoint(baseUrl: 'http://test', apiKey: 'k'),
+    );
     await storage.ensureUserProfile();
-    await storage.saveBackendConfig(const BackendConfig(
-      baseUrl: 'http://test',
-      apiKey: 'k',
-      uploadOptIn: true,
-    ));
+    await storage.setUploadOptIn(true);
     seen = [];
     uploadStatus = {};
     gate = null;
@@ -196,16 +194,12 @@ void main() {
     await settle(q);
     expect(seen, isEmpty);
 
-    await storage.saveBackendConfig(
-      storage.backendConfig.copyWith(uploadOptIn: false),
-    );
+    await storage.setUploadOptIn(false);
     q.paused = false; // unpausing kicks, but uploads are off
     await settle(q);
     expect(seen, isEmpty);
 
-    await storage.saveBackendConfig(
-      storage.backendConfig.copyWith(uploadOptIn: true),
-    );
+    await storage.setUploadOptIn(true);
     q.kick();
     await settle(q);
     expect(isUploaded('a'), isTrue);

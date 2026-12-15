@@ -53,18 +53,6 @@ class _SessionsScreenState extends State<SessionsScreen> {
   }
 
   Future<void> _upload(SessionMetadata s) async {
-    final backend = widget.storage.backendConfig;
-    if (!backend.isConfigured) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Configure backend URL and API key in Preferences first.',
-          ),
-        ),
-      );
-      return;
-    }
-
     final upload = widget.uploads.upload(s);
     setState(() {}); // show the spinner
     try {
@@ -98,8 +86,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
                   ? 'The recording will be removed from this device and '
                       'from the research server.'
                   : 'The CSV file will be removed from this device. The '
-                      'uploaded copy stays on the research server because no '
-                      'backend is configured in Preferences.',
+                      'uploaded copy stays on the research server because '
+                      'this build of the app has no server configured.',
         ),
         actions: [
           TextButton(
@@ -157,6 +145,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dateFmt = DateFormat('yyyy-MM-dd HH:mm');
+    final canUpload = widget.storage.backendConfig.isConfigured;
     return Scaffold(
       appBar: AppBar(title: const Text('Sessions')),
       body: SafeArea(
@@ -233,14 +222,15 @@ class _SessionsScreenState extends State<SessionsScreen> {
                                   value: 'share',
                                   child: Text('Share CSV'),
                                 ),
-                                PopupMenuItem(
-                                  value: 'upload',
-                                  child: Text(
-                                    s.isUploaded
-                                        ? 'Re-upload'
-                                        : 'Upload to backend',
+                                if (canUpload)
+                                  PopupMenuItem(
+                                    value: 'upload',
+                                    child: Text(
+                                      s.isUploaded
+                                          ? 'Re-upload'
+                                          : 'Upload to server',
+                                    ),
                                   ),
-                                ),
                                 const PopupMenuItem(
                                   value: 'delete',
                                   child: Text('Delete'),

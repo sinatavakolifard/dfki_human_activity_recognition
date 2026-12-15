@@ -1,0 +1,4 @@
+{
+  "HAR_BACKEND_URL": "https://har.example.org",
+  "HAR_API_KEY": "the HAR_API_KEY value from dfki_har_backend/.env"
+}

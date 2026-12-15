@@ -27,7 +27,8 @@ lib/
   services/      # StorageService, SensorService, HarApi, UploadQueue,
                  # RecordingKeepAlive — see lib/services/CLAUDE.md
   screens/       # 5 screens, see lib/screens/CLAUDE.md
-test/            # theme smoke test, HarApi + UploadQueue tests (MockClient)
+test/            # theme smoke test, HarApi, UploadQueue, ticker, storage tests
+config/          # backend.example.json; real backend.json is gitignored
 android/         # AndroidManifest, MainActivity channel + RecordingService
 ios/             # Info.plist with NSMotionUsageDescription
 pubspec.yaml
@@ -55,10 +56,13 @@ analysis_options.yaml  # flutter_lints defaults, excludes build/ + platform dirs
   `timestamp_ms,accel_x,accel_y,accel_z,gyro_x,gyro_y,gyro_z,mag_x,mag_y,mag_z`.
   This exact schema is what pandas / the backend expect. Kept in
   `SensorSample.csvHeader` + `SensorSample.toCsvRow` — change both together.
-- **Local-first, opt-in upload.** Recordings live on-device. Backend URL +
-  API key + upload toggle are all user-set in `PreferencesScreen`; the
-  toggle refuses to turn on unless both fields are filled
-  (`PreferencesScreen._toggleUploadOptIn`).
+- **Local-first, opt-in upload.** Recordings live on-device. The only
+  user setting is the upload toggle in `PreferencesScreen`. Backend URL +
+  API key are compile-time values (`BackendEndpoint.fromBuild`, read from
+  `--dart-define-from-file=config/backend.json`; template in
+  `config/backend.example.json`, the real file is gitignored). A build
+  without them hides every upload control. The key ships inside the app
+  binary, so treat it as an abuse filter, not a secret.
 - **Deletes hit the server first, then the device.** Per-session delete and
   "Delete all" call the backend before touching local data, so a failed
   server delete leaves the local record (which knows what was uploaded) for
@@ -89,13 +93,14 @@ client. Contract summary:
 - `DELETE /v1/sessions/{id}` — Sessions screen delete of an uploaded session.
 - `DELETE /v1/users/{userId}` — Preferences "Delete all"; erases the profile
   and all uploaded sessions server-side.
-- `GET /health` — used by the "Test connection" button in Preferences.
+- `GET /health` — not called by the app any more; handy for checking a
+  deployment with curl.
 
 Gender enum ↔ backend string mapping is centralized in
 `_genderApiValue` (`har_api.dart:135`). Keep it stable — the backend just
 stores whatever string it gets.
 
-Emulator/simulator base URLs (from README):
+`HAR_BACKEND_URL` values (from README):
 - Android emulator: `http://10.0.2.2:8000`
 - iOS simulator: `http://localhost:8000`
 - Deployed / LAN: the reachable URL
@@ -141,11 +146,11 @@ added:
 
 ```
 flutter pub get
-flutter run                 # device or emulator
+flutter run --dart-define-from-file=config/backend.json  # without it: no uploads
 flutter analyze             # currently clean
-flutter test                # 20 passing
-flutter build apk --release # Android
-flutter build ipa --release # iOS (needs macOS + Xcode)
+flutter test                # 22 passing
+flutter build appbundle --release --dart-define-from-file=config/backend.json
+flutter build ipa --release --dart-define-from-file=config/backend.json  # macOS + Xcode
 ```
 
 ## Project docs — who owns what

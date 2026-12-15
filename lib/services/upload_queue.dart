@@ -204,7 +204,7 @@ class UploadQueue {
   Future<void> _uploadOnce(SessionMetadata session) async {
     final backend = storage.backendConfig;
     if (!backend.isConfigured) {
-      throw StateError('Backend URL and API key are not set.');
+      throw StateError('This build has no backend configured.');
     }
     final profile = storage.userProfile;
     if (profile == null) throw StateError('No user profile.');

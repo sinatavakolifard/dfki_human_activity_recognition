@@ -25,9 +25,13 @@ every screen via constructor. Do not build a second instance.
 | `max_recording_minutes` | int | From `preferences_screen.dart` chips (5/15/30/60/120) |
 | `keep_screen_on_while_recording` | bool | Wakelock during recording; default `true` |
 | `sessions_index_v1` | StringList | Encoded `SessionMetadata` entries |
-| `backend_base_url` | String | User-entered backend URL |
-| `backend_api_key` | String | `X-API-Key` value |
 | `backend_upload_opt_in` | bool | Master switch for auto-upload on Stop |
+
+`backend_base_url` / `backend_api_key` were user-typed in older builds;
+`StorageService.create` deletes them. The URL and key now come from
+`BackendEndpoint` (compile-time `HAR_BACKEND_URL` / `HAR_API_KEY`, injectable
+via `StorageService.create(endpoint: ...)` in tests). `wipeAll()` clears
+prefs but cannot lose the endpoint.
 
 Keys are private constants at the top of the file. **The `_v1` suffix
 matters** — if you ever break the encoding, bump the suffix and add a
@@ -100,11 +104,11 @@ before writing metadata — the final flush happens there.
 ## HarApi
 
 Thin HTTP client. **Instances are per-call**: callers (`UploadQueue`, the
-delete paths in `sessions_screen.dart` and `preferences_screen.dart`, and
-"Test connection") build a `HarApi`, use it in a `try`/`finally`, and
-`close()` it. Uploads go through `UploadQueue`, never straight to
-`HarApi.uploadSession` from a screen. Do not cache one at file scope — API
-key / URL can change from Preferences at any time.
+delete paths in `sessions_screen.dart` and `preferences_screen.dart`)
+build a `HarApi`, use it in a `try`/`finally`, and `close()` it. Uploads
+go through `UploadQueue`, never straight to `HarApi.uploadSession` from a
+screen. URL and key are fixed per build, but keep the per-call pattern:
+tests inject their own client through `UploadQueue(apiFactory: ...)`.
 
 ### Timeouts
 

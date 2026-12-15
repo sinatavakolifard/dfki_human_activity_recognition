@@ -23,25 +23,12 @@ class PreferencesScreen extends StatefulWidget {
 class _PreferencesScreenState extends State<PreferencesScreen> {
   late AppPreferences _prefs;
   late BackendConfig _backend;
-  late final TextEditingController _baseUrlCtl;
-  late final TextEditingController _apiKeyCtl;
-  bool _testingConnection = false;
-  bool _obscureApiKey = true;
 
   @override
   void initState() {
     super.initState();
     _prefs = widget.storage.preferences;
     _backend = widget.storage.backendConfig;
-    _baseUrlCtl = TextEditingController(text: _backend.baseUrl);
-    _apiKeyCtl = TextEditingController(text: _backend.apiKey);
-  }
-
-  @override
-  void dispose() {
-    _baseUrlCtl.dispose();
-    _apiKeyCtl.dispose();
-    super.dispose();
   }
 
   Future<void> _updateMaxMinutes(int minutes) async {
@@ -58,60 +45,12 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
     setState(() => _prefs = updated);
   }
 
-  Future<void> _saveBackend({bool? uploadOptIn}) async {
-    final updated = _backend.copyWith(
-      baseUrl: _baseUrlCtl.text.trim(),
-      apiKey: _apiKeyCtl.text.trim(),
-      uploadOptIn: uploadOptIn,
-    );
-    await widget.storage.saveBackendConfig(updated);
-    if (!mounted) return;
-    setState(() => _backend = updated);
-  }
-
   Future<void> _toggleUploadOptIn(bool value) async {
-    if (value && !_backend.copyWith(
-      baseUrl: _baseUrlCtl.text.trim(),
-      apiKey: _apiKeyCtl.text.trim(),
-    ).isConfigured) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Set a base URL and API key before enabling uploads.'),
-        ),
-      );
-      return;
-    }
-    await _saveBackend(uploadOptIn: value);
+    await widget.storage.setUploadOptIn(value);
+    if (!mounted) return;
+    setState(() => _backend = widget.storage.backendConfig);
     // Turning uploads on sends anything recorded while they were off.
     if (value) widget.uploads.kick();
-  }
-
-  Future<void> _testConnection() async {
-    final baseUrl = _baseUrlCtl.text.trim();
-    final apiKey = _apiKeyCtl.text.trim();
-    if (baseUrl.isEmpty || apiKey.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter base URL and API key first.')),
-      );
-      return;
-    }
-    setState(() => _testingConnection = true);
-    final api = HarApi(baseUrl: baseUrl, apiKey: apiKey);
-    try {
-      final ok = await api.health();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(ok
-              ? 'Connected to backend.'
-              : 'Backend did not respond ok. Check the URL.'),
-        ),
-      );
-      if (ok) await _saveBackend();
-    } finally {
-      api.close();
-      if (mounted) setState(() => _testingConnection = false);
-    }
   }
 
   /// Erases this user's data on the backend. Returns whether the local wipe
@@ -185,14 +124,14 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
       // this device can no longer delete.
       widget.uploads.paused = true;
       await widget.uploads.idle();
-      // Must run before wipeAll(), which forgets the backend config and the
-      // user id we need to address the server.
+      // Must run before wipeAll(), which forgets the user id we need to
+      // address the server.
       if (!await _deleteServerData()) {
         widget.uploads.paused = false;
         return;
       }
       await widget.storage.wipeAll();
-      // Nothing left to upload, and the backend config is gone.
+      // Nothing left to upload, and the upload opt-in is reset to off.
       widget.uploads.paused = false;
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -248,86 +187,43 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
               onChanged: _setKeepScreenOn,
             ),
             const SizedBox(height: 32),
-            Text('Backend uploads', style: theme.textTheme.titleMedium),
+            Text('Uploads', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
             Text(
-              'Optionally send completed recordings to a research server. '
-              'Uploads only happen when you turn the switch on; data otherwise '
-              'stays on this device. Failed uploads are retried automatically '
-              'while the app is open.',
+              _backend.isConfigured
+                  ? 'Optionally send completed recordings to the research '
+                      'server. Uploads only happen when you turn the switch '
+                      'on; data otherwise stays on this device. Failed '
+                      'uploads are retried automatically while the app is '
+                      'open.'
+                  : 'This build of the app has no research server, so '
+                      'recordings stay on this device.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _baseUrlCtl,
-              keyboardType: TextInputType.url,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Server base URL',
-                hintText: 'https://har.example.org',
-                border: OutlineInputBorder(),
-              ),
-              onChanged: (_) => _saveBackend(),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _apiKeyCtl,
-              obscureText: _obscureApiKey,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: InputDecoration(
-                labelText: 'API key',
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  tooltip: _obscureApiKey ? 'Show' : 'Hide',
-                  icon: Icon(_obscureApiKey
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined),
-                  onPressed: () =>
-                      setState(() => _obscureApiKey = !_obscureApiKey),
+            if (_backend.isConfigured) ...[
+              const SizedBox(height: 8),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Upload recordings'),
+                subtitle: Text(
+                  _backend.uploadOptIn
+                      ? 'New sessions are sent to the server after they '
+                          'finish.'
+                      : 'Recordings stay on this device.',
                 ),
+                value: _backend.uploadOptIn,
+                onChanged: _toggleUploadOptIn,
               ),
-              onChanged: (_) => _saveBackend(),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    icon: _testingConnection
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.wifi_tethering),
-                    onPressed: _testingConnection ? null : _testConnection,
-                    label: const Text('Test connection'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Upload recordings'),
-              subtitle: Text(
-                _backend.uploadOptIn
-                    ? 'New sessions are sent to the server after they finish.'
-                    : 'Recordings stay on this device.',
-              ),
-              value: _backend.uploadOptIn,
-              onChanged: _toggleUploadOptIn,
-            ),
+            ],
             const SizedBox(height: 32),
             Text('Privacy', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
             Text(
               'HAR App only records IMU data (accelerometer, gyroscope, '
               'magnetometer) while a session is active. Recordings stay on '
-              'this device unless you opt in to backend uploads above. '
+              'this device unless you turn on uploads above. '
               'Deleting all data also erases what you uploaded.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,

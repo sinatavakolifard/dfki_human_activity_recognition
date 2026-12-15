@@ -38,10 +38,10 @@ device by default; users can opt in to uploading them to the sibling
    user's uploaded data from the backend.
 5. **Sessions screen** (`lib/screens/sessions_screen.dart`) — lists saved
    sessions with start time, duration, sample count, target Hz, and upload
-   status. Per-session share (CSV), upload-to-backend, and delete actions.
+   status. Per-session share (CSV), upload-to-server, and delete actions.
    Deleting an uploaded session removes the server copy too.
-6. **Backend uploads** (opt-in) — when configured in Preferences, completed
-   recordings are sent to the sibling `dfki_har_backend` FastAPI service
+6. **Backend uploads** (opt-in) — when the user turns on "Upload
+   recordings" in Preferences, completed recordings are sent to the sibling `dfki_har_backend` FastAPI service
    (see `lib/services/har_api.dart`). Failures keep the local CSV and are
    retried automatically while the app is open (on launch, when it returns
    to the foreground, and on a backoff timer from 1 to 30 minutes); the
@@ -86,9 +86,9 @@ device by default; users can opt in to uploading them to the sibling
   Play Store compatibility — see next-steps if a device lacks one).
 - User identity: random v4 UUID generated locally; no account system.
 - Data stays on device unless the user explicitly shares a CSV via the
-  system share sheet or opts in to backend uploads in Preferences. Backend
-  base URL + API key are user-supplied and persisted in SharedPreferences;
-  the upload toggle is off by default.
+  system share sheet or opts in to uploads in Preferences. The backend
+  URL + API key are built into the app (see *Wiring it to the backend*);
+  the user never sees them. The upload toggle is off by default.
 
 ## Dependencies pinned in `pubspec.yaml`
 
@@ -136,9 +136,9 @@ lib/
 - **No login**. Anonymous UUID stored locally. This avoids needing any data
   protection declaration beyond motion sensor usage for the stores.
 - **Opt-in uploading**. Backend uploads are off by default; the Preferences
-  screen exposes server URL + API key fields and a separate "Upload
-  recordings" switch. The switch refuses to turn on until both fields are
-  filled. Failed uploads keep the local CSV so the Sessions screen can
+  screen has one "Upload recordings" switch. The server URL and API key
+  are compile-time settings, so participants have nothing to configure; a
+  build without them hides the upload options. Failed uploads keep the local CSV so the Sessions screen can
   retry. Backend integrity is enforced server-side via SHA-256 +
   uncompressed-length checks on the gzipped CSV (see
   `../dfki_har_backend/README.md`).
@@ -156,16 +156,19 @@ lib/
 
 ```
 flutter pub get
-flutter run                 # device or emulator
+flutter run --dart-define-from-file=config/backend.json   # device or emulator
 flutter analyze
 flutter test
 ```
 
+Without `--dart-define-from-file` the app still runs, but recordings stay
+on the device and the upload options are hidden.
+
 For a release artifact later:
 
 ```
-flutter build apk --release    # Android
-flutter build ipa --release    # iOS (macOS host + Xcode required)
+flutter build appbundle --release --dart-define-from-file=config/backend.json  # Android
+flutter build ipa --release --dart-define-from-file=config/backend.json        # iOS (macOS + Xcode)
 ```
 
 ## Wiring it to the backend
@@ -175,13 +178,16 @@ ingests gzipped session CSVs. To send recordings there:
 
 1. Bring the backend up locally (`docker compose up --build` in
    `../dfki_har_backend`) — it serves on `http://localhost:8000`.
-2. In the app, open Preferences → *Backend uploads*:
-   - **Server base URL** — `http://10.0.2.2:8000` for the Android emulator,
-     `http://localhost:8000` for the iOS simulator, or the LAN /
+2. Copy `config/backend.example.json` to `config/backend.json` (gitignored)
+   and fill in:
+   - **`HAR_BACKEND_URL`** — `http://10.0.2.2:8000` for the Android
+     emulator, `http://localhost:8000` for the iOS simulator, or the LAN /
      deployed URL.
-   - **API key** — the `HAR_API_KEY` value from `../dfki_har_backend/.env`.
-3. Tap **Test connection** — it hits `/health` and snackbar-confirms.
-4. Flip **Upload recordings** on. From then on, every Stop pushes the
+   - **`HAR_API_KEY`** — the `HAR_API_KEY` value from
+     `../dfki_har_backend/.env`.
+3. Build or run with `--dart-define-from-file=config/backend.json`. The
+   values are compiled into the app; changing them needs a new build.
+4. In the app, open Preferences and flip **Upload recordings** on. From then on, every Stop pushes the
    gzipped CSV, and anything not yet uploaded (including recordings made
    while the switch was off) is sent automatically. Single recordings can
    also be sent from Sessions via the popup menu → *Upload to backend*.

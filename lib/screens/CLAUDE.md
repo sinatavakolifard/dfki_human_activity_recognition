@@ -10,7 +10,7 @@ Five screens, each in its own file. Every screen takes the shared
 | `consent_screen.dart` | `_Router` when consent not accepted | One-way gate; on accept sets `consentAccepted=true`, generates the anonymous UUID, and pushes onboarding |
 | `onboarding_screen.dart` | `_Router` when no profile; also from Home's Profile button | Collects optional age / height / weight / gender |
 | `home_screen.dart` | `_Router` after consent+profile | Start/Stop recording, live IMU readout, elapsed time, optional description field |
-| `preferences_screen.dart` | Home's Preferences button | Max recording time, backend URL/key/toggle, destructive "delete all" |
+| `preferences_screen.dart` | Home's Preferences button | Max recording time, keep-screen-on, upload toggle, destructive "delete all" |
 | `sessions_screen.dart` | Home's Sessions button | Lists saved sessions; per-item share / upload / delete |
 
 ## First-launch flow
@@ -61,20 +61,15 @@ ConsentScreen ──[accept]──> OnboardingScreen(isFirstRun: true) ──[Co
 
 ### PreferencesScreen
 
-- **`_saveBackend()` runs on every keystroke** in the URL/API-key text
-  fields (`onChanged`). Cheap because SharedPreferences writes are async
-  but small. Don't debounce prematurely.
-- **`_toggleUploadOptIn` refuses to enable uploads unless both URL and API
-  key are filled** — this is the single validation gate for the entire
-  upload feature.
-- **`_testConnection` hits `/health`**, which the backend leaves open
-  (no auth). It's a diagnostic — the auth-check happens implicitly on the
-  next real upload.
+- **No backend URL / API key fields.** They are build-time values
+  (`BackendEndpoint`). The "Upload recordings" switch only renders when
+  the build has them (`_backend.isConfigured`); otherwise a line says
+  recordings stay on the device.
 - **"Delete all" wipes SharedPreferences too** — the app will re-enter
   the consent flow on next launch. Keep the confirmation dialog.
 - **"Delete all" erases server data first** (`_deleteServerData` →
   `DELETE /v1/users/{id}`). It must run before `wipeAll()`, which forgets
-  the user id and backend config. On failure the user chooses Cancel or
+  the user id. On failure the user chooses Cancel or
   "Delete on device only". Before the erase it pauses the upload queue
   and awaits `idle()`, so no upload lands afterwards.
 - **"Keep screen on while recording"** switch saves immediately
@@ -95,16 +90,17 @@ ConsentScreen ──[accept]──> OnboardingScreen(isFirstRun: true) ──[Co
 - **List title falls back to timestamp** when `description` is null/empty.
   The stats line always shows duration · samples · target Hz. The status
   line ends with either "Not uploaded" or `Uploaded <timestamp>`.
-- **"Re-upload" and "Upload to backend" are the same action**. The label
+- **"Re-upload" and "Upload to server" are the same action**, and the
+  menu item is hidden in builds without a backend. The label
   just adapts to whether `isUploaded`. Re-upload is safe: the backend
   answers 200 when it already has the session.
 - **Delete runs inside `uploads.whileBlocked(id, …)`** and re-reads the
   stored session there, because an automatic upload may have finished
   while the confirm dialog was open.
 - **Delete of an uploaded session deletes the server copy first** (when a
-  backend is configured). If that fails, nothing is deleted locally and a
-  SnackBar says so. With no backend configured, the dialog warns that the
-  server copy stays.
+  build has a backend). If that fails, nothing is deleted locally and a
+  SnackBar says so. In a build without a backend, the dialog warns that
+  the server copy stays.
 
 ### OnboardingScreen
 
