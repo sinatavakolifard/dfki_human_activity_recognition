@@ -162,7 +162,9 @@ flutter test
 ```
 
 Without `--dart-define-from-file` the app still runs, but recordings stay
-on the device and the upload options are hidden.
+on the device and the upload options are hidden. Release builds (store
+builds, `--release`) refuse to build without it, so a store version can't
+ship without uploads by accident.
 
 For a release artifact later:
 

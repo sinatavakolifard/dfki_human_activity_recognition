@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -41,4 +43,36 @@ android {
 
 flutter {
     source = "../.."
+}
+
+// Release builds must have the backend URL + API key compiled in, or the app
+// builds fine but silently has no upload option. Flutter passes the
+// --dart-define(-from-file) values as comma-separated base64 "NAME=value".
+// iOS does the same check in tool/check_backend_config.sh.
+val dartDefines: Map<String, String> =
+    (project.findProperty("dart-defines") as String?)
+        .orEmpty()
+        .split(",")
+        .filter { it.isNotEmpty() }
+        .map { String(Base64.getDecoder().decode(it)) }
+        .filter { it.contains("=") }
+        .associate { it.substringBefore("=") to it.substringAfter("=") }
+val backendConfigProblem: String? = when {
+    dartDefines["HAR_BACKEND_URL"].isNullOrBlank() || dartDefines["HAR_API_KEY"].isNullOrBlank() ->
+        "HAR_BACKEND_URL and/or HAR_API_KEY are not set"
+    dartDefines["HAR_BACKEND_URL"] == "https://har.example.org" ->
+        "config/backend.json still has the example values"
+    else -> null
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        if (backendConfigProblem != null) {
+            throw GradleException(
+                "Release build without backend config: $backendConfigProblem. " +
+                    "Build with --dart-define-from-file=config/backend.json " +
+                    "(see config/backend.example.json).",
+            )
+        }
+    }
 }

@@ -29,6 +29,7 @@ lib/
   screens/       # 5 screens, see lib/screens/CLAUDE.md
 test/            # theme smoke test, HarApi, UploadQueue, ticker, storage tests
 config/          # backend.example.json; real backend.json is gitignored
+tool/            # check_backend_config.sh (iOS release build check)
 android/         # AndroidManifest, MainActivity channel + RecordingService
 ios/             # Info.plist with NSMotionUsageDescription
 pubspec.yaml
@@ -61,8 +62,14 @@ analysis_options.yaml  # flutter_lints defaults, excludes build/ + platform dirs
   API key are compile-time values (`BackendEndpoint.fromBuild`, read from
   `--dart-define-from-file=config/backend.json`; template in
   `config/backend.example.json`, the real file is gitignored). A build
-  without them hides every upload control. The key ships inside the app
-  binary, so treat it as an abuse filter, not a secret.
+  without them hides every upload control. Release builds refuse to
+  build without them (or with the example values): Android in
+  `android/app/build.gradle.kts` (`preReleaseBuild`), iOS via the "Check
+  Backend Config" Xcode build phase running `tool/check_backend_config.sh`.
+  Debug/profile builds skip the check. The key ships inside the app
+  binary, so treat it as an abuse filter, not a secret. The backend accepts
+  several keys at once (`HAR_API_KEY=new,old`), so a key change ships in an
+  app update without locking out older installs.
 - **Deletes hit the server first, then the device.** Per-session delete and
   "Delete all" call the backend before touching local data, so a failed
   server delete leaves the local record (which knows what was uploaded) for

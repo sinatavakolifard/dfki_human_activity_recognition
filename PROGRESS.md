@@ -94,3 +94,11 @@ architecture / conventions live in the `CLAUDE.md` files instead.
   abuse filter for a research app; per-install credentials would need a
   backend change.
 - Tests: `test/storage_service_test.dart` (2 tests).
+- Release builds now fail without `HAR_BACKEND_URL` / `HAR_API_KEY` (or
+  with the example values): Gradle check on `preReleaseBuild`, and a
+  "Check Backend Config" Xcode build phase (`tool/check_backend_config.sh`).
+  Verified on Android (apk + appbundle); the Xcode phase is untested
+  without a Mac, the script itself was tested on Linux.
+- The backend now accepts a comma-separated `HAR_API_KEY` list, so the key
+  can be changed in an app update without locking out older installs (see
+  the backend README, "Changing the API key").
