@@ -9,7 +9,7 @@ FastAPI service.
 
 - Flutter SDK `^3.10.4` (developed against Flutter 3.38.5 / Dart 3.10.4)
 - Material 3 theme (`lib/theme.dart`)
-- Package id: `de.dfki.har_app`
+- App id: `de.dfki.harapp` on both platforms (Android `applicationId` + `namespace`, iOS `PRODUCT_BUNDLE_IDENTIFIER`). Fixed for good once published
 - Key deps (see `pubspec.yaml`): `sensors_plus`, `shared_preferences`,
   `path_provider`, `uuid`, `intl`, `share_plus`, `http`, `crypto`,
   `wakelock_plus`
@@ -123,7 +123,7 @@ the deployed backend must be behind TLS (Caddy in the backend repo).
   IMU at 34 Hz.
 - **Android background recording**: `RecordingService.kt` (foreground
   service, type `health`, `stopWithTask`) + `MainActivity.kt`
-  (`de.dfki.har_app/recording_service` method channel: `start` / `stop`;
+  (`de.dfki.harapp/recording_service` method channel: `start` / `stop`;
   asks for `POST_NOTIFICATIONS` on 13+). The service does no sensor work:
   it keeps the process foreground and holds a partial wake lock so the
   Dart sampling timer and `sensors_plus` listeners keep running. The
@@ -132,10 +132,24 @@ the deployed backend must be behind TLS (Caddy in the backend repo).
   app away mid-recording, the engine dies with the activity: the CSV up to
   the last flush stays on disk but the session is not in the index.
 - **iOS** (`ios/Runner/Info.plist`): `NSMotionUsageDescription` explains
-  motion sensor usage. No other privacy-sensitive keys.
-- **Android release signing is still debug keys** —
-  `android/app/build.gradle.kts:37` has a TODO. Don't ship a release build
-  without wiring a real signing config.
+  motion sensor usage; `ITSAppUsesNonExemptEncryption=false`.
+  `ios/Runner/PrivacyInfo.xcprivacy` declares the collected data types —
+  update it (and the privacy policy in the backend repo) whenever
+  `HarApi` starts sending something new.
+- **Android release signing** (`android/app/build.gradle.kts`): reads
+  `android/key.properties` (gitignored; template
+  `android/key.properties.example`). Missing → release APKs use the debug
+  key and `bundleRelease` fails on purpose. Never commit the keystore.
+- **Icon / splash** are generated from `assets/branding/` by
+  `flutter_launcher_icons` / `flutter_native_splash` (config at the bottom
+  of `pubspec.yaml`). Don't hand-edit the generated mipmap/drawable/
+  AppIcon/LaunchImage files. After regenerating, revert
+  `ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = AppIcon`
+  back to `YES` in the Xcode project (bug in the icon tool).
+- **Privacy policy link**: `BackendEndpoint.privacyPolicyUrl` =
+  `<HAR_BACKEND_URL>/privacy`, opened via `openPrivacyPolicy`
+  (`lib/services/privacy_policy.dart`) from Consent and Preferences.
+  Hidden in builds without a backend.
 
 ## Known limitations (from README "Next steps")
 
@@ -146,8 +160,7 @@ added:
   streams there; the keep-screen-on preference is the mitigation.
 - **Upload retries only while the app process lives.** No WorkManager /
   BGTaskScheduler job; pending uploads go out on next launch or resume.
-- **App icons / splash / privacy-policy URL / localization / release
-  signing** — all still defaults.
+- **Localization** — English only.
 
 ## Dev cheatsheet
 
@@ -155,7 +168,7 @@ added:
 flutter pub get
 flutter run --dart-define-from-file=config/backend.json  # without it: no uploads
 flutter analyze             # currently clean
-flutter test                # 22 passing
+flutter test                # 23 passing
 flutter build appbundle --release --dart-define-from-file=config/backend.json
 flutter build ipa --release --dart-define-from-file=config/backend.json  # macOS + Xcode
 ```

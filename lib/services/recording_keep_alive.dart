@@ -9,7 +9,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 ///   "Keep screen on while recording" preference.
 /// - **Background / screen off** (Android only): the native
 ///   `RecordingService` foreground service (`android/app/src/main/kotlin/
-///   de/dfki/har_app/RecordingService.kt`). It shows an ongoing notification
+///   de/dfki/harapp/RecordingService.kt`). It shows an ongoing notification
 ///   and holds a partial CPU wake lock, so the sensor streams and the
 ///   sampling timer keep running in this same isolate when the app is
 ///   backgrounded or the screen locks.
@@ -18,7 +18,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 /// app is in the foreground, and [begin] reports why.
 class RecordingKeepAlive {
   static const MethodChannel _channel =
-      MethodChannel('de.dfki.har_app/recording_service');
+      MethodChannel('de.dfki.harapp/recording_service');
 
   bool _serviceRunning = false;
   bool _wakelockOn = false;

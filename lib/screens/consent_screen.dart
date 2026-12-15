@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/privacy_policy.dart';
 import '../services/storage_service.dart';
 import 'home_screen.dart';
 import 'onboarding_screen.dart';
@@ -21,6 +22,19 @@ class ConsentScreen extends StatelessWidget {
         builder: (_) => returningUser
             ? HomeScreen(storage: storage)
             : OnboardingScreen(storage: storage, isFirstRun: true),
+      ),
+    );
+  }
+
+  Future<void> _openPolicy(BuildContext context) async {
+    final ok = await openPrivacyPolicy(storage.endpoint);
+    if (ok || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Could not open the privacy policy. It is at '
+          '${storage.endpoint.privacyPolicyUrl}',
+        ),
       ),
     );
   }
@@ -106,6 +120,15 @@ class ConsentScreen extends StatelessWidget {
                             'from Preferences. Deleting also removes the '
                             'uploaded copy from the research server.',
                       ),
+                      if (storage.endpoint.privacyPolicyUrl != null)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            icon: const Icon(Icons.open_in_new, size: 18),
+                            label: const Text('Read the full privacy policy'),
+                            onPressed: () => _openPolicy(context),
+                          ),
+                        ),
                     ],
                   ),
                 ),

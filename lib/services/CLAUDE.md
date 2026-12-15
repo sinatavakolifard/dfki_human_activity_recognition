@@ -1,6 +1,6 @@
 # CLAUDE.md — lib/services/
 
-Everything with side effects lives here. Five services, each with a single
+Everything with side effects lives here. Six services, each with a single
 responsibility:
 
 | File | What it owns |
@@ -10,6 +10,7 @@ responsibility:
 | `har_api.dart` | HTTP client for the FastAPI backend |
 | `upload_queue.dart` | Every session upload, dedup, automatic retry with backoff |
 | `recording_keep_alive.dart` | Screen wakelock + Android foreground service during a recording |
+| `privacy_policy.dart` | `openPrivacyPolicy`: opens `<HAR_BACKEND_URL>/privacy` in the browser |
 
 ## StorageService
 
@@ -195,7 +196,7 @@ passed to `SessionsScreen` / `PreferencesScreen` by constructor.
 
 Per-recording helper owned by `HomeScreen`. `begin(keepScreenOn:)` enables
 `wakelock_plus` (if the preference is on) and, on Android, starts the
-native `RecordingService` via the `de.dfki.har_app/recording_service`
+native `RecordingService` via the `de.dfki.harapp/recording_service`
 channel; it returns a user-facing warning string if the service could not
 start (recording then only survives in the foreground). `end()` is
 idempotent and undoes both — HomeScreen calls it from `_stop`, its

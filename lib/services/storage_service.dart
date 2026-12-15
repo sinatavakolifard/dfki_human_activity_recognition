@@ -47,6 +47,16 @@ class BackendEndpoint {
   );
 
   bool get isConfigured => baseUrl.isNotEmpty && apiKey.isNotEmpty;
+
+  /// The privacy policy page the backend serves (app/pages/privacy.html in
+  /// dfki_har_backend). Null in builds without a backend.
+  Uri? get privacyPolicyUrl {
+    if (baseUrl.isEmpty) return null;
+    final base = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    return Uri.parse('$base/privacy');
+  }
 }
 
 class BackendConfig {

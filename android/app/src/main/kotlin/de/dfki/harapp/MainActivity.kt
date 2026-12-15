@@ -1,4 +1,4 @@
-package de.dfki.har_app
+package de.dfki.harapp
 
 import android.Manifest
 import android.content.Intent
@@ -13,7 +13,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            "de.dfki.har_app/recording_service",
+            "de.dfki.harapp/recording_service",
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "start" -> {

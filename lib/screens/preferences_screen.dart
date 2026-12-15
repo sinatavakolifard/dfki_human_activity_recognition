@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../services/har_api.dart';
+import '../services/privacy_policy.dart';
 import '../services/storage_service.dart';
 import '../services/upload_queue.dart';
 
@@ -51,6 +52,20 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
     setState(() => _backend = widget.storage.backendConfig);
     // Turning uploads on sends anything recorded while they were off.
     if (value) widget.uploads.kick();
+  }
+
+  Future<void> _openPolicy() async {
+    final endpoint = widget.storage.endpoint;
+    final ok = await openPrivacyPolicy(endpoint);
+    if (ok || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Could not open the privacy policy. It is at '
+          '${endpoint.privacyPolicyUrl}',
+        ),
+      ),
+    );
   }
 
   /// Erases this user's data on the backend. Returns whether the local wipe
@@ -229,6 +244,17 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
+            if (widget.storage.endpoint.privacyPolicyUrl != null) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: const Text('Privacy policy'),
+                  onPressed: _openPolicy,
+                ),
+              ),
+            ],
             const SizedBox(height: 24),
             OutlinedButton.icon(
               icon: const Icon(Icons.delete_forever_outlined),

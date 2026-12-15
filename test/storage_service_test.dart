@@ -37,4 +37,23 @@ void main() {
     expect(storage.backendConfig.isConfigured, isFalse);
     expect(storage.backendConfig.isReadyForUpload, isFalse);
   });
+
+  test('privacy policy URL is derived from the backend URL', () {
+    expect(
+      const BackendEndpoint(baseUrl: 'https://h.example/', apiKey: 'k')
+          .privacyPolicyUrl
+          .toString(),
+      'https://h.example/privacy',
+    );
+    expect(
+      const BackendEndpoint(baseUrl: 'https://h.example', apiKey: 'k')
+          .privacyPolicyUrl
+          .toString(),
+      'https://h.example/privacy',
+    );
+    expect(
+      const BackendEndpoint(baseUrl: '', apiKey: '').privacyPolicyUrl,
+      isNull,
+    );
+  });
 }

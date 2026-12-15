@@ -11,7 +11,7 @@ device by default; users can opt in to uploading them to the sibling
 - Version: 0.1.0+1
 - Platforms: Android, iOS
 - Flutter SDK: `^3.10.4` (developed against Flutter 3.38.5 / Dart 3.10.4)
-- Bundle / package id: `de.dfki.har_app`
+- Bundle / package id: `de.dfki.harapp` (same on Android and iOS; iOS forbids `_`, Android forbids `-`)
 
 ## Features
 
@@ -74,7 +74,16 @@ device by default; users can opt in to uploading them to the sibling
 ## Privacy / store-readiness
 
 - iOS: `NSMotionUsageDescription` in `ios/Runner/Info.plist` explains motion
-  sensor usage in user-facing terms. No other privacy-sensitive keys added.
+  sensor usage in user-facing terms. `ITSAppUsesNonExemptEncryption` is
+  `false` (HTTPS only), so App Store Connect skips the export-compliance
+  question. `ios/Runner/PrivacyInfo.xcprivacy` is the App Store privacy
+  manifest: fitness (motion), health (height/weight), other data
+  (age/gender), user content (labels), user ID — all for research, linked
+  to the anonymous ID, no tracking. Keep it in step with the App Privacy
+  answers in App Store Connect and with the privacy policy.
+- Privacy policy: served by the backend at `<HAR_BACKEND_URL>/privacy`
+  (`app/pages/privacy.html` in `dfki_har_backend`) and linked from the
+  consent screen and Preferences. Use the same URL in both store listings.
 - Android: no runtime permissions required for accel/gyro/mag at 34 Hz.
   Background recording uses a foreground service of type `health`, which
   adds `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_HEALTH`,
@@ -101,6 +110,9 @@ device by default; users can opt in to uploading them to the sibling
 - `http: ^1.2.2` — backend client
 - `crypto: ^3.0.5` — SHA-256 for upload integrity check
 - `wakelock_plus: ^1.5.2` — keep the screen on while recording (optional)
+- `url_launcher: ^6.3.2` — opens the privacy policy in the browser
+- Dev: `flutter_launcher_icons`, `flutter_native_splash` — generate the app
+  icon and splash screen from `assets/branding/`
 
 ## Project layout
 
@@ -143,7 +155,7 @@ lib/
   uncompressed-length checks on the gzipped CSV (see
   `../dfki_har_backend/README.md`).
 - **Background recording via a small native service**, not a plugin.
-  `android/app/src/main/kotlin/de/dfki/har_app/RecordingService.kt` only
+  `android/app/src/main/kotlin/de/dfki/harapp/RecordingService.kt` only
   holds the foreground state and a CPU wake lock; sampling stays in the
   main Dart isolate. The `flutter_foreground_task` plugin was tried and
   dropped because it registers an iOS background-fetch task at launch,
@@ -166,12 +178,49 @@ on the device and the upload options are hidden. Release builds (store
 builds, `--release`) refuse to build without it, so a store version can't
 ship without uploads by accident.
 
-For a release artifact later:
+For a store build:
 
 ```
 flutter build appbundle --release --dart-define-from-file=config/backend.json  # Android
 flutter build ipa --release --dart-define-from-file=config/backend.json        # iOS (macOS + Xcode)
 ```
+
+### Release signing (Android)
+
+Google Play needs every bundle signed with your own *upload key*. Create
+it once and keep it safe: lose it or its password and you can't ship
+updates until Google support resets it.
+
+```
+keytool -genkeypair -v -keystore android/upload-keystore.jks \
+  -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+cp android/key.properties.example android/key.properties   # fill in the passwords
+```
+
+(`keytool` ships with Android Studio: `/opt/android-studio/jbr/bin/keytool`
+if it's not on your `PATH`.) Both files are gitignored; back them up
+somewhere safe outside the repo (e.g. a password manager). Enroll in Play
+App Signing when creating the app in the Play Console: Google then holds
+the real signing key, and a lost upload key can be replaced.
+
+Without `android/key.properties`, release APKs are signed with the debug
+key (fine for testing on a phone) and `flutter build appbundle` refuses to
+run.
+
+### App icon and splash screen
+
+Artwork lives in `assets/branding/` (SVG sources, rendered PNGs,
+`preview.png`, and a README with colours and which file goes where). The
+generated platform files are committed. After changing the artwork:
+
+```
+dart run flutter_launcher_icons
+dart run flutter_native_splash:create
+```
+
+`flutter_launcher_icons` sets `ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS`
+to `AppIcon` in the Xcode project (a known bug); set it back to `YES`
+before committing (`git diff ios/Runner.xcodeproj`).
 
 ## Wiring it to the backend
 

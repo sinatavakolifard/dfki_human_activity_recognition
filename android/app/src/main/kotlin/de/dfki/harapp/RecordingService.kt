@@ -1,4 +1,4 @@
-package de.dfki.har_app
+package de.dfki.harapp
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -20,7 +20,7 @@ import android.os.PowerManager
  * isolate. The service only holds the foreground state (ongoing
  * notification) and a partial wake lock so the CPU stays awake with the
  * screen off. Started and stopped from Dart via MainActivity's
- * `de.dfki.har_app/recording_service` channel.
+ * `de.dfki.harapp/recording_service` channel.
  */
 class RecordingService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
@@ -64,7 +64,7 @@ class RecordingService : Service() {
     private fun acquireWakeLock() {
         if (wakeLock?.isHeld == true) return
         val pm = getSystemService(POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "har_app:recording")
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "harapp:recording")
             .apply {
                 setReferenceCounted(false)
                 // Safety net in case stop is never called. Longer than the

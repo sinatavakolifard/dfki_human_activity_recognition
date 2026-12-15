@@ -7,7 +7,7 @@ architecture / conventions live in the `CLAUDE.md` files instead.
 ## Current status
 
 - `flutter analyze`: clean
-- `flutter test`: 22 passing (theme smoke test, HarApi, UploadQueue,
+- `flutter test`: 23 passing (theme smoke test, HarApi, UploadQueue,
   FixedRateTicker, StorageService backend endpoint)
 - `flutter build apk --debug`: builds
 - Last session end: 2026-12-15
@@ -21,11 +21,14 @@ architecture / conventions live in the `CLAUDE.md` files instead.
   not opened again; today retries only run while the app process lives.
 - Optional: recover a session whose app was swiped away mid-recording (CSV
   on disk, no index entry).
-- App icons and splash branding (still Flutter defaults).
 - Localization (currently English-only).
-- Android release signing config (still using debug keys via a TODO in
-  `android/app/build.gradle.kts`).
-- Privacy policy URL for Play Store / App Store listing.
+- Fill in the placeholders in the privacy policy (backend
+  `app/pages/privacy.html`) and have DFKI's data protection officer review
+  it.
+- Create the real Android upload key (README, "Release signing").
+- First iOS build on a Mac / cloud Mac: check the "Check Backend Config"
+  phase blocks a release build without config, and that the privacy
+  manifest is picked up.
 
 ## 2026-09-24
 
@@ -102,3 +105,20 @@ architecture / conventions live in the `CLAUDE.md` files instead.
 - The backend now accepts a comma-separated `HAR_API_KEY` list, so the key
   can be changed in an app update without locking out older installs (see
   the backend README, "Changing the API key").
+- Store prep:
+  - Android release signing from `android/key.properties`; store bundles
+    refuse to build without it. Tested with a throwaway key (bundle signed
+    by it) and without (bundle refused, APK falls back to debug key).
+  - iOS privacy manifest `ios/Runner/PrivacyInfo.xcprivacy` (registered in
+    the Xcode project) and `ITSAppUsesNonExemptEncryption=false`.
+  - App icon + splash: artwork in `assets/branding/` (running figure with
+    x/y/z sensor waves, seed blue `#1B6AC6`), generated with
+    `flutter_launcher_icons` / `flutter_native_splash`. Adaptive icon
+    inset set to 0 because the layers already respect the safe zone.
+  - Privacy policy page served by the backend at `/privacy`, linked from
+    the consent screen and Preferences (`url_launcher`). Still has
+    placeholders (controller address, contacts, retention, authority).
+- 2026-12-15 (later): App id changed to `de.dfki.harapp` on both
+  platforms (was `de.dfki.har_app` / `de.dfki.harApp`; iOS forbids `_`).
+  Kotlin package and method channel renamed to match. Installs of the old
+  id are a separate app on the phone.
