@@ -79,9 +79,11 @@ class ConsentScreen extends StatelessWidget {
                         icon: Icons.check_circle_outline,
                         title: 'What we collect',
                         body:
-                            'Only IMU sensor data: accelerometer, gyroscope, '
-                            'and magnetometer, sampled at 34 Hz while you '
-                            'are recording.',
+                            'Motion sensor data (accelerometer, gyroscope, '
+                            'magnetometer) sampled at 34 Hz while you are '
+                            'recording, the activity label you give a '
+                            'recording, and, only if you enter them, your '
+                            'age, height, weight and gender.',
                       ),
                       _Section(
                         icon: Icons.block,
@@ -103,12 +105,14 @@ class ConsentScreen extends StatelessWidget {
                       _Section(
                         icon: Icons.storage,
                         title: 'Where the data is stored',
-                        body:
-                            'Recordings are saved on this device. If you turn '
-                            'on "Upload recordings" in Preferences, each '
-                            'recording and your optional profile (age, height, '
-                            'weight, gender) are also sent to the research '
-                            'server. Uploads are off by default.',
+                        body: storage.endpoint.isConfigured
+                            ? 'Recordings are saved on this device and sent '
+                                'to the DFKI research server after each '
+                                'recording, together with your optional '
+                                'profile. You can turn this off any time in '
+                                'Preferences ("Upload recordings"); recordings '
+                                'then stay on this device.'
+                            : 'Recordings are saved on this device only.',
                       ),
                       _Section(
                         icon: Icons.play_circle_outline,

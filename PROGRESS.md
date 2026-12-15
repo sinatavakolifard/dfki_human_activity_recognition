@@ -7,7 +7,7 @@ architecture / conventions live in the `CLAUDE.md` files instead.
 ## Current status
 
 - `flutter analyze`: clean
-- `flutter test`: 26 passing (theme smoke test, HarApi, UploadQueue,
+- `flutter test`: 27 passing (theme smoke test, HarApi, UploadQueue,
   FixedRateTicker, StorageService backend endpoint)
 - `flutter build apk --debug`: builds
 - Last session end: 2026-12-15
@@ -127,3 +127,9 @@ architecture / conventions live in the `CLAUDE.md` files instead.
   everything that touches a user's data, so the API key compiled into the
   app can't read or delete other participants' recordings. 403 is treated
   as permanent by the upload queue. Needs the matching backend deploy.
+- Uploads are now on by default; the user can turn them off in
+  Preferences (stored choice wins). Consent key bumped to
+  `consent_accepted_v3` so existing users see the new text before anything
+  uploads. The consent screen now also lists labels and the optional
+  profile under "What we collect" (it said "Only IMU sensor data").
+  Privacy policy updated to match (backend repo).

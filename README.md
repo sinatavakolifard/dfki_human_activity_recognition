@@ -2,8 +2,8 @@
 
 Human Activity Recognition (HAR) mobile app for Android and iOS, built with
 Flutter. Records inertial measurement unit (IMU) data (accelerometer,
-gyroscope, magnetometer) at 34 Hz for research. Recordings stay on the
-device by default; users can opt in to uploading them to the sibling
+gyroscope, magnetometer) at 34 Hz for research. Recordings are saved on
+the device and, unless the user turns it off, uploaded to the sibling
 [`dfki_har_backend`](../dfki_har_backend) FastAPI service.
 
 ## At a glance
@@ -40,8 +40,9 @@ device by default; users can opt in to uploading them to the sibling
    sessions with start time, duration, sample count, target Hz, and upload
    status. Per-session share (CSV), upload-to-server, and delete actions.
    Deleting an uploaded session removes the server copy too.
-6. **Backend uploads** (opt-in) — when the user turns on "Upload
-   recordings" in Preferences, completed recordings are sent to the sibling `dfki_har_backend` FastAPI service
+6. **Backend uploads** (on by default, the consent screen says so) —
+   unless the user turns off "Upload recordings" in Preferences, completed
+   recordings are sent to the sibling `dfki_har_backend` FastAPI service
    (see `lib/services/har_api.dart`). Failures keep the local CSV and are
    retried automatically while the app is open (on launch, when it returns
    to the foreground, and on a backoff timer from 1 to 30 minutes); the
@@ -95,9 +96,10 @@ device by default; users can opt in to uploading them to the sibling
   Play Store compatibility — see next-steps if a device lacks one).
 - User identity: random v4 UUID generated locally; no account system.
 - Data stays on device unless the user explicitly shares a CSV via the
-  system share sheet or opts in to uploads in Preferences. The backend
-  URL + API key are built into the app (see *Wiring it to the backend*);
-  the user never sees them. The upload toggle is off by default.
+  system share sheet, or uploads are on (the default, stated on the
+  consent screen; can be turned off in Preferences). The backend URL +
+  API key are built into the app (see *Wiring it to the backend*); the
+  user never sees them.
 
 ## Dependencies pinned in `pubspec.yaml`
 
@@ -147,8 +149,9 @@ lib/
   importable into pandas / numpy / R.
 - **No login**. Anonymous UUID stored locally. This avoids needing any data
   protection declaration beyond motion sensor usage for the stores.
-- **Opt-in uploading**. Backend uploads are off by default; the Preferences
-  screen has one "Upload recordings" switch. The server URL and API key
+- **Uploading on by default, with an off switch**. The consent screen
+  says recordings go to the research server; the Preferences screen has
+  one "Upload recordings" switch to stop that. The server URL and API key
   are compile-time settings, so participants have nothing to configure; a
   build without them hides the upload options. Failed uploads keep the local CSV so the Sessions screen can
   retry. Backend integrity is enforced server-side via SHA-256 +

@@ -21,12 +21,12 @@ every screen via constructor. Do not build a second instance.
 
 | Key | Type | Purpose |
 | --- | --- | --- |
-| `consent_accepted_v2` | bool | Consent gate for `_Router`. Version tracks the consent *text*, not the encoding: bump it to force re-consent |
+| `consent_accepted_v3` | bool | Consent gate for `_Router`. Version tracks the consent *text*, not the encoding: bump it to force re-consent |
 | `user_profile_v1` | String (JSON) | `UserProfile.encode()` |
 | `max_recording_minutes` | int | From `preferences_screen.dart` chips (5/15/30/60/120) |
 | `keep_screen_on_while_recording` | bool | Wakelock during recording; default `true` |
 | `sessions_index_v1` | StringList | Encoded `SessionMetadata` entries |
-| `backend_upload_opt_in` | bool | Master switch for auto-upload on Stop |
+| `backend_upload_opt_in` | bool | Master switch for auto-upload on Stop. Default `true` when unset |
 | `device_secret_v1` | String | This install's secret (32 random bytes, base64url). Sent as `X-Device-Secret`; the server only serves/deletes a user's data with it. Created in `create()` / `ensureUserProfile()`, wiped by `wipeAll()`. Never log or display it |
 
 `backend_base_url` / `backend_api_key` were user-typed in older builds;

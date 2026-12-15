@@ -78,4 +78,17 @@ void main() {
     expect(again.deviceSecret, matches(RegExp(r'^[A-Za-z0-9_-]{43}$')));
     expect(again.deviceSecret, isNot(secret));
   });
+
+  test('uploads are on by default, and turning them off sticks', () async {
+    SharedPreferences.setMockInitialValues({});
+    const endpoint = BackendEndpoint(baseUrl: 'https://h', apiKey: 'k');
+    final storage = await StorageService.create(endpoint: endpoint);
+    expect(storage.backendConfig.uploadOptIn, isTrue);
+    expect(storage.backendConfig.isReadyForUpload, isTrue);
+
+    await storage.setUploadOptIn(false);
+    final again = await StorageService.create(endpoint: endpoint);
+    expect(again.backendConfig.uploadOptIn, isFalse);
+    expect(again.backendConfig.isReadyForUpload, isFalse);
+  });
 }

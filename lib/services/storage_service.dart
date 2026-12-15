@@ -83,7 +83,8 @@ class BackendConfig {
 class StorageService {
   // Bump the version whenever the consent text changes materially, so users
   // who agreed to the old text are asked again. v2: backend uploads exist.
-  static const _kConsentAccepted = 'consent_accepted_v2';
+  // v3: uploads are on by default.
+  static const _kConsentAccepted = 'consent_accepted_v3';
   static const _kUserProfile = 'user_profile_v1';
   static const _kMaxRecordingMinutes = 'max_recording_minutes';
   static const _kKeepScreenOn = 'keep_screen_on_while_recording';
@@ -175,7 +176,9 @@ class StorageService {
   BackendConfig get backendConfig => BackendConfig(
         baseUrl: endpoint.baseUrl,
         apiKey: endpoint.apiKey,
-        uploadOptIn: _prefs.getBool(_kBackendUploadOptIn) ?? false,
+        // On by default (the consent screen says so); the user can turn it
+        // off in Preferences, and that choice is stored.
+        uploadOptIn: _prefs.getBool(_kBackendUploadOptIn) ?? true,
         deviceSecret: deviceSecret,
       );
 

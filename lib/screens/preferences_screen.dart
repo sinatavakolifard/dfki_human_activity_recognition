@@ -150,7 +150,7 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
         return;
       }
       await widget.storage.wipeAll();
-      // Nothing left to upload, and the upload opt-in is reset to off.
+      // Nothing left to upload; the upload switch is back to its default.
       widget.uploads.paused = false;
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -210,11 +210,10 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
             const SizedBox(height: 8),
             Text(
               _backend.isConfigured
-                  ? 'Optionally send completed recordings to the research '
-                      'server. Uploads only happen when you turn the switch '
-                      'on; data otherwise stays on this device. Failed '
-                      'uploads are retried automatically while the app is '
-                      'open.'
+                  ? 'Completed recordings are sent to the research server. '
+                      'Turn this off to keep new recordings on this device '
+                      'only. Failed uploads are retried automatically while '
+                      'the app is open.'
                   : 'This build of the app has no research server, so '
                       'recordings stay on this device.',
               style: theme.textTheme.bodySmall?.copyWith(

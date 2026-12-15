@@ -114,7 +114,7 @@ ConsentScreen ──[accept]──> OnboardingScreen(isFirstRun: true) ──[Co
 
 ### ConsentScreen
 
-- **Consent key is versioned** (`consent_accepted_v2`). Change the copy
+- **Consent key is versioned** (`consent_accepted_v3`). Change the copy
   materially → bump the key in `StorageService`. `_accept` sends users who
   already have a profile (i.e. re-consenting) straight to Home.
 - **Stateless.** All copy is inline; sections use a private `_Section`

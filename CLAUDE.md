@@ -43,10 +43,11 @@ analysis_options.yaml  # flutter_lints defaults, excludes build/ + platform dirs
   `user_profile_v1`. No login, no account system, no server-assigned IDs.
   Backend accepts whatever UUID the client sends.
 - **Consent gate.** First launch shows `ConsentScreen`; nothing else is
-  reachable until `consent_accepted_v2` is `true`. `_Router` in
+  reachable until `consent_accepted_v3` is `true`. `_Router` in
   `main.dart:33` implements the branch. **Bump the key's version whenever
   the consent text changes materially** so existing users re-consent
-  (v1 → v2 happened when backend uploads shipped). Returning users with a
+  (v1 → v2 when backend uploads shipped, v2 → v3 when uploads became on
+  by default). Returning users with a
   profile go from consent straight to Home.
 - **34 Hz is the target sample rate.** Wired at
   `HomeScreen._targetHz = 34` (`home_screen.dart:27`) and
@@ -57,8 +58,11 @@ analysis_options.yaml  # flutter_lints defaults, excludes build/ + platform dirs
   `timestamp_ms,accel_x,accel_y,accel_z,gyro_x,gyro_y,gyro_z,mag_x,mag_y,mag_z`.
   This exact schema is what pandas / the backend expect. Kept in
   `SensorSample.csvHeader` + `SensorSample.toCsvRow` — change both together.
-- **Local-first, opt-in upload.** Recordings live on-device. The only
-  user setting is the upload toggle in `PreferencesScreen`. Backend URL +
+- **Upload on by default, user can turn it off.** Recordings are saved
+  on-device and uploaded unless the user turns off the toggle in
+  `PreferencesScreen` (`backend_upload_opt_in`, default `true`). The
+  consent screen and the privacy policy both say so: keep all three in
+  step, and bump the consent key if the default changes again. Backend URL +
   API key are compile-time values (`BackendEndpoint.fromBuild`, read from
   `--dart-define-from-file=config/backend.json`; template in
   `config/backend.example.json`, the real file is gitignored). A build
@@ -172,7 +176,7 @@ added:
 flutter pub get
 flutter run --dart-define-from-file=config/backend.json  # without it: no uploads
 flutter analyze             # currently clean
-flutter test                # 26 passing
+flutter test                # 27 passing
 flutter build appbundle --release --dart-define-from-file=config/backend.json
 flutter build ipa --release --dart-define-from-file=config/backend.json  # macOS + Xcode
 ```
